@@ -21,10 +21,10 @@ header h1 span{color:var(--gold)}
 header .sp{flex:1;min-width:180px}header input{background:#fff;color:#1b1717;border:0;min-height:40px}
 header button{background:rgba(255,255,255,.12);color:#fff;border:1px solid rgba(255,255,255,.35)}
 header button.on{background:var(--gold);color:#2a1010;border-color:var(--gold)}
-button,.btn{font:600 15px/1.2 inherit;font-family:inherit;min-height:40px;padding:8px 14px;border-radius:8px;border:1px solid var(--line);background:var(--soft);color:var(--ink);cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;gap:6px}
+button,.btn{font-weight:600;font-size:15px;line-height:1.2;font-family:inherit;min-height:40px;padding:8px 14px;border-radius:8px;border:1px solid var(--line);background:var(--soft);color:var(--ink);cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;gap:6px}
 button.pri,.btn.pri{background:var(--brand);color:#fff;border-color:var(--brand)}
 button:focus-visible,.btn:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
-input,select,textarea{font:16px/1.3 inherit;font-family:inherit;padding:9px 10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);width:100%}
+input,select,textarea{font-size:16px;line-height:1.3;font-family:inherit;padding:9px 10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);width:100%}
 main{flex:1;display:grid;grid-template-columns:410px minmax(0,1fr);min-height:0}
 #map{height:100%;min-height:0;background:#ddd}
 aside{display:flex;flex-direction:column;min-height:0;background:var(--panel);border-right:1px solid var(--line)}
@@ -333,23 +333,23 @@ const detourText=p=>p.off<0.05?'right on your route':`${fmtMi(p.off)} off route,
 /* ---------- browse loading ---------- */
 const loadedOsm=[],loadedWd=[];let ctl=null,timer=null;
 map.on('moveend',()=>{clearTimeout(timer);timer=setTimeout(loadView,450);renderList();hint()});
-function hint(){const h=$('#hint');if(!routeIds&&map.getZoom()<10){h.textContent='Search a town above, tap "Near me", or zoom in to see historic places';h.style.display='block'}else h.style.display='none'}
+function hint(){const h=$('#hint');if(!routeIds&&map.getZoom()<7){h.textContent='Search a town above, tap "Near me", or zoom in to see historic places';h.style.display='block'}else h.style.display='none'}
 let busy=false,again=false;const loadedWp=[];
 async function loadView(){
  if(routeIds)return;
- const z=map.getZoom();if(z<10){status('Search a town at the top, tap "Near me", or zoom in to see historic places.');return}
+ const z=map.getZoom();if(z<7){status('Search a town at the top, tap "Near me", or zoom in to see historic places.');return}
  if(busy){again=true;return}
  const b=map.getBounds().pad(0.2),c=map.getCenter();
  const needOsm=z>=11&&!loadedOsm.some(x=>x.contains(b));
- const needWd=!loadedWd.some(x=>x.contains(b));
- const needWp=!loadedWp.some(x=>x.contains(map.getBounds()));
+ const needWd=z>=7&&!loadedWd.some(x=>x.contains(b));
+ const needWp=z>=10&&!loadedWp.some(x=>x.contains(map.getBounds()));
  if(!needOsm&&!needWd&&!needWp)return;
  busy=true;
  const bb=[b.getSouth(),b.getWest(),b.getNorth(),b.getEast()].map(v=>+v.toFixed(5));
  const st={};if(needWp)st.wp='loading';if(needWd)st.wd='loading';if(needOsm)st.osm='loading';
  const names={wp:'Wikipedia',wd:'National Register',osm:'Markers'};
  const show=()=>{const n=$('#list').children.length,going=Object.values(st).includes('loading');
-  status(`${n} historic places in view. `+Object.entries(st).map(([k,v])=>`${names[k]}: ${v}`).join(' · ')+(!going&&z<11?'. Zoom in one more step to add markers and memorials.':''),going)};
+  status(`${n} historic places in view. `+Object.entries(st).map(([k,v])=>`${names[k]}: ${v}`).join(' · ')+(!going&&z<11?`. Showing National Register sites only at this zoom; zoom in ${11-z} more step${z<10?'s':''} for markers, memorials and Wikipedia.`:''),going)};
  show();
  const done=(k,bounds,list)=>v=>{addPlaces(v);list.push(bounds);st[k]='done';refreshMarkers();show()};
  const fail=k=>e=>{st[k]=k==='osm'?`busy (${e.message}), move the map later to retry`:`failed (${e.message})`;show()};
