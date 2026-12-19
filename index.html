@@ -176,7 +176,8 @@ const rad=d=>d*Math.PI/180;
 function hav(a,b){const R=6371,dLa=rad(b[0]-a[0]),dLo=rad(b[1]-a[1]);const h=Math.sin(dLa/2)**2+Math.cos(rad(a[0]))*Math.cos(rad(b[0]))*Math.sin(dLo/2)**2;return 2*R*Math.asin(Math.sqrt(h))}
 const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-async function getJSON(url,opt){const r=await fetch(url,opt);if(!r.ok)throw new Error(r.status);return r.json()}
+function tsig(ms,outer){const c=new AbortController();const t=setTimeout(()=>c.abort(new Error('no answer after '+ms/1000+' seconds')),ms);outer?.addEventListener('abort',()=>c.abort(outer.reason));return c.signal}
+async function getJSON(url,opt={}){const r=await fetch(url,{...opt,signal:tsig(opt.ms||20000,opt.signal)});if(!r.ok)throw new Error('error '+r.status);return r.json()}
 function status(t,busy){const s=$('#status');s.textContent=t;s.classList.toggle('busy',!!busy)}
 let toastT;
 function toast(html,ms=9000){const t=$('#toast');t.innerHTML=html;t.style.display='block';clearTimeout(toastT);toastT=setTimeout(()=>t.style.display='none',ms)}
@@ -186,7 +187,8 @@ const CATS={
  site:{label:'Historic sites & buildings',color:'#b4471b'},
  military:{label:'Battles & forts',color:'#3d4148'},
  arch:{label:'Archaeology & ruins',color:'#9a7000'},
- nrhp:{label:'National Register',color:'#6d2b7d'}
+ nrhp:{label:'National Register',color:'#6d2b7d'},
+ wiki:{label:'Wikipedia history articles',color:'#c2185b'}
 };
 const OVERPASS=['https://overpass-api.de/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter','https://overpass.private.coffee/api/interpreter'];
 
@@ -198,7 +200,7 @@ const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(store))}catch(e){}};
 
 /* ---------- state ---------- */
 const places=new Map(), wdIndex=new Map(), markers=new Map();
-const on={marker:true,site:true,military:true,arch:true,nrhp:true};
+const on={marker:true,site:true,military:true,arch:true,nrhp:true,wiki:true};
 let route=null, routeIds=null, selected=null;
 
 /* ---------- map ---------- */
@@ -243,7 +245,7 @@ async function overpass(q,signal){
  for(let attempt=0;attempt<OVERPASS.length+1;attempt++){
   const url=OVERPASS[attempt%OVERPASS.length];
   try{
-   const r=await fetch(url,{method:'POST',body:new URLSearchParams({data:q}),signal});
+   const r=await fetch(url,{method:'POST',body:new URLSearchParams({data:q}),signal:tsig(30000,signal)});
    if(!r.ok){last=new Error('error '+r.status);if(r.status===429)await sleep(2000);continue}
    const j=await r.json();
    if(j.remark&&/runtime error|timed out|out of memory/i.test(j.remark)&&!j.elements?.length){last=new Error('timed out');continue}
@@ -260,7 +262,7 @@ SERVICE wikibase:box {?item wdt:P625 ?coord. bd:serviceParam wikibase:cornerSout
 ?item wdt:P649 ?nrhp.
 OPTIONAL{?article schema:about ?item; schema:isPartOf <https://en.wikipedia.org/>.}
 SERVICE wikibase:label{bd:serviceParam wikibase:language "en".}} LIMIT 3000`;
- const j=await getJSON('https://query.wikidata.org/sparql?format=json&query='+encodeURIComponent(q),{signal,headers:{Accept:'application/sparql-results+json'}});
+ const j=await getJSON('https://query.wikidata.org/sparql?format=json&query='+encodeURIComponent(q),{signal,ms:30000,headers:{Accept:'application/sparql-results+json'}});
  const seen=new Set(),out=[];
  for(const b of j.results.bindings){
   const qid=b.item.value.split('/').pop();if(seen.has(qid))continue;seen.add(qid);
@@ -269,15 +271,22 @@ SERVICE wikibase:label{bd:serviceParam wikibase:language "en".}} LIMIT 3000`;
  }
  return out;
 }
+const HIST=/histor|battle|\bfort\b|fortress|museum|church|cathedral|chapel|mission|monument|memorial|cemetery|graveyard|\bhouse\b|mansion|\bmill\b|bridge|\bsite\b|landmark|ruin|plantation|courthouse|depot|station|lighthouse|tavern|\binn\b|schoolhouse|massacre|homestead|cabin|\bjail|capitol|archaeolog|mound|petroglyph|shipwreck|canal|ferry|furnace|national register|nrhp|castle|fort$/i;
+const NOT=/^(city|town|village|borough|township|census|unincorporated|community|county|neighbou?rhood|suburb|river|creek|lake|mountain|company|business|shopping|high school|elementary|middle school|university|college|airport|highway|road|street|interstate|human settlement|place in|american|british|sports|stadium|radio|television)/i;
+async function wikiNear(lat,lon,radius,signal){
+ const j=await getJSON(`https://en.wikipedia.org/w/api.php?action=query&format=json&origin=*&generator=geosearch&ggscoord=${lat.toFixed(5)}|${lon.toFixed(5)}&ggsradius=${Math.min(10000,Math.max(100,Math.round(radius)))}&ggslimit=max&prop=coordinates|description|pageprops&ppprop=wikibase_item&colimit=max`,{signal,ms:15000});
+ return Object.values(j.query?.pages||{}).filter(p=>p.coordinates&&p.description&&HIST.test(p.description)&&!NOT.test(p.description)).map(p=>({id:'wp'+p.pageid,src:'wp',lat:p.coordinates[0].lat,lon:p.coordinates[0].lon,name:p.title,cat:'wiki',kind:cap(p.description),tags:{},wiki:'en:'+p.title,wikidata:p.pageprops?.wikibase_item,date:''}));
+}
 function addPlaces(list){
  const ids=[];
  for(const p of list){
-  if(p.src==='wd'){
+  if(p.wikidata&&wdIndex.has(p.wikidata)){
    const other=wdIndex.get(p.wikidata);
-   if(other&&other!==p.id&&places.has(other)){const o=places.get(other);o.nrhp=true;if(!o.wikiUrl)o.wikiUrl=p.wikiUrl;ids.push(other);continue}
-  }else if(p.wikidata&&wdIndex.has(p.wikidata)){
-   const other=wdIndex.get(p.wikidata);
-   if(other.startsWith('wd')&&places.has(other)){const o=places.get(other);p.nrhp=true;p.wikiUrl=p.wikiUrl||o.wikiUrl;removePlace(other)}
+   if(other!==p.id&&places.has(other)){
+    const o=places.get(other),rank={osm:3,wd:2,wp:1};
+    if(rank[p.src]<=rank[o.src]){if(p.src==='wd')o.nrhp=true;o.wikiUrl=o.wikiUrl||p.wikiUrl;o.wiki=o.wiki||p.wiki;ids.push(other);continue}
+    if(o.src==='wd'||o.nrhp)p.nrhp=true;p.wikiUrl=p.wikiUrl||o.wikiUrl;p.wiki=p.wiki||o.wiki;removePlace(other);
+   }
   }
   const old=places.get(p.id);
   if(old){for(const k of ['along','off','detourMin','nrhp'])if(old[k]!=null&&p[k]==null)p[k]=old[k]}
@@ -325,25 +334,33 @@ const detourText=p=>p.off<0.05?'right on your route':`${fmtMi(p.off)} off route,
 const loadedOsm=[],loadedWd=[];let ctl=null,timer=null;
 map.on('moveend',()=>{clearTimeout(timer);timer=setTimeout(loadView,450);renderList();hint()});
 function hint(){const h=$('#hint');if(!routeIds&&map.getZoom()<10){h.textContent='Tap "Near me" or zoom in to a town to see historic places';h.style.display='block'}else h.style.display='none'}
-let busy=false,again=false;
+let busy=false,again=false;const loadedWp=[];
 async function loadView(){
  if(routeIds)return;
  const z=map.getZoom();if(z<10){status('Tap "Near me" or zoom in to a town to see its historic places.');return}
  if(busy){again=true;return}
- const b=map.getBounds().pad(0.2);
+ const b=map.getBounds().pad(0.2),c=map.getCenter();
  const needOsm=z>=11&&!loadedOsm.some(x=>x.contains(b));
  const needWd=!loadedWd.some(x=>x.contains(b));
- if(!needOsm&&!needWd)return;
+ const needWp=!loadedWp.some(x=>x.contains(map.getBounds()));
+ if(!needOsm&&!needWd&&!needWp)return;
  busy=true;
  const bb=[b.getSouth(),b.getWest(),b.getNorth(),b.getEast()].map(v=>+v.toFixed(5));
- const errs=[];
- const show=busyNow=>{const n=$('#list').children.length;status((busyNow?`Found ${n} so far, still looking…`:`${n} historic places in view.`)+(errs.length?' '+errs.join(' '):'')+(!busyNow&&z<11?' Zoom in one more step to add markers and memorials.':''),busyNow)};
- status('Looking for historic places here…',true);
+ const st={};if(needWp)st.wp='loading';if(needWd)st.wd='loading';if(needOsm)st.osm='loading';
+ const names={wp:'Wikipedia',wd:'National Register',osm:'Markers'};
+ const show=()=>{const n=$('#list').children.length,going=Object.values(st).includes('loading');
+  status(`${n} historic places in view. `+Object.entries(st).map(([k,v])=>`${names[k]}: ${v}`).join(' · ')+(!going&&z<11?'. Zoom in one more step to add markers and memorials.':''),going)};
+ show();
+ const done=(k,bounds,list)=>v=>{addPlaces(v);list.push(bounds);st[k]='done';refreshMarkers();show()};
+ const fail=k=>e=>{st[k]=k==='osm'?`busy (${e.message}), move the map later to retry`:`failed (${e.message})`;show()};
+ const radius=Math.min(10000,hav([c.lat,c.lng],[map.getBounds().getNorth(),map.getBounds().getEast()])*1000);
+ const wpB=L.latLng(c).toBounds(radius*2*0.7);
  const jobs=[];
- if(needWd)jobs.push(nrhpBox(bb).then(v=>{addPlaces(v);loadedWd.push(b);refreshMarkers();show(true)},e=>errs.push(`National Register list didn't load (${e.message}).`)));
- if(needOsm)jobs.push(overpass(osmQ(`(${bb.join(',')})`)).then(v=>{addPlaces(v);loadedOsm.push(b);refreshMarkers();show(true)},e=>errs.push(`The markers database is overloaded right now (${e.message}). Move the map in a minute to try again.`)));
+ if(needWp)jobs.push(wikiNear(c.lat,c.lng,radius).then(done('wp',wpB,loadedWp),fail('wp')));
+ if(needWd)jobs.push(nrhpBox(bb).then(done('wd',b,loadedWd),fail('wd')));
+ if(needOsm)jobs.push(overpass(osmQ(`(${bb.join(',')})`)).then(done('osm',b,loadedOsm),fail('osm')));
  await Promise.all(jobs);
- busy=false;refreshMarkers();show(false);
+ busy=false;refreshMarkers();show();
  if(again){again=false;loadView()}
 }
 try{navigator.permissions?.query({name:'geolocation'}).then(r=>{if(r.state==='granted'&&map.getZoom()<10)$('#nearBtn').click()}).catch(()=>{})}catch(e){}
@@ -421,10 +438,12 @@ async function planTrip(e){
    const line=ch.map(p=>p[0].toFixed(5)+','+p[1].toFixed(5)).join(',');
    const lats=ch.map(p=>p[0]),lons=ch.map(p=>p[1]),padLa=R/110,padLo=R/(111*Math.cos(rad(lats[0])));
    const box=[Math.min(...lats)-padLa,Math.min(...lons)-padLo,Math.max(...lats)+padLa,Math.max(...lons)+padLo];
+   const samples=[];{let last=-1e9;const k0=pts.indexOf(ch[0]);for(let i=0;i<ch.length;i++){const d=cum[k0+i];if(d-last>=12||i===ch.length-1){samples.push(ch[i]);last=d}}}
+   const wp=await Promise.allSettled(samples.map(q=>wikiNear(q[0],q[1],8000)));
    const [o,w]=await Promise.allSettled([overpass(osmQ(`(around:${Math.round(R*1000)},${line})`)),nrhpBox(box)]);
    if(o.status==='rejected')tripErr=true;
    if(run!==tripRun)return;
-   const found=[...(o.status==='fulfilled'?o.value:[]),...(w.status==='fulfilled'?w.value:[])];
+   const found=[...wp.flatMap(x=>x.status==='fulfilled'?x.value:[]),...(w.status==='fulfilled'?w.value:[]),...(o.status==='fulfilled'?o.value:[])];
    for(const p of found){const pr=project([p.lat,p.lon],route);p.along=pr.along;p.off=pr.off;p.detourMin=estDetour(pr.off)}
    const ok=found.filter(p=>p.off<=R+0.05);
    for(const id of addPlaces(ok))routeIds.add(id);
@@ -562,6 +581,7 @@ const THEMES={
  arch:{big:'What can objects and ruins tell us about people long ago?',vocab:[['archaeology','studying the past by digging up and examining what people left behind'],['artifact','an object made or used by people'],['excavation','carefully digging to uncover remains']],act:'Make a list of three things people might have left here, and what each one would tell an archaeologist.'},
  nrhp:{big:'What makes a place worth protecting?',vocab:[['National Register','the official U.S. list of places worth preserving'],['significance','why something matters'],['landmark','a place that is easy to recognize and important']],act:'Write two reasons this place made it onto the National Register. Then argue for one place in your own town that should be added.'}
 };
+THEMES.wiki=THEMES.site;
 function sentences(t){return (t||'').replace(/\s+/g,' ').match(/[^.!?]+[.!?]+(\s|$)/g)?.map(s=>s.trim())||(t?[t]:[])}
 function years(t){return [...new Set((t||'').match(/\b(1[0-9]{3}|20[0-2][0-9])\b/g)||[])].map(Number).sort((a,b)=>a-b)}
 function lessonData(p){
