@@ -75,6 +75,7 @@ h3{font-size:17px;margin:18px 0 6px}
 #toast button{margin-top:8px;background:var(--gold);color:#2a1010;border:0}
 #hint{position:absolute;z-index:500;top:10px;left:50%;transform:translateX(-50%);background:var(--brand);color:#fff;padding:10px 16px;border-radius:20px;font-size:15px;font-weight:600;text-align:center;max-width:90%;box-shadow:0 2px 10px rgba(0,0,0,.2);display:none}
 .mapwrap{position:relative;min-height:0}
+.ov span{display:grid;place-items:center;border-radius:50%;background:rgba(109,43,125,.82);color:#fff;font:700 14px/1 'Source Sans 3',sans-serif;border:3px solid rgba(255,255,255,.9);box-shadow:0 2px 8px rgba(0,0,0,.35)}
 .pin span{display:block;width:18px;height:18px;border-radius:50%;border:2.5px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.5)}
 .pin.v span{border-color:var(--gold);border-width:4px}
 .pin.sel span{transform:scale(1.5)}
@@ -330,14 +331,39 @@ function renderList(){
 }
 const detourText=p=>p.off<0.05?'right on your route':`${fmtMi(p.off)} off route, about +${p.detourMin} min`;
 
+/* ---------- nationwide overview ---------- */
+let overview=null;const ovLayer=L.layerGroup().addTo(map);
+async function loadOverview(){
+ try{const c=JSON.parse(localStorage.getItem('markertrail.ov1')||'null');if(c&&Date.now()-c.t<30*864e5){overview=c.d;return}}catch(e){}
+ const q=`SELECT ?la ?lo (COUNT(DISTINCT ?item) AS ?n) WHERE { ?item wdt:P649 ?x; wdt:P625 ?c. BIND(FLOOR(geof:latitude(?c)*2) AS ?la) BIND(FLOOR(geof:longitude(?c)*2) AS ?lo) } GROUP BY ?la ?lo`;
+ const j=await getJSON('https://query.wikidata.org/sparql?format=json&query='+encodeURIComponent(q),{ms:65000,headers:{Accept:'application/sparql-results+json'}});
+ overview=j.results.bindings.map(b=>[+b.la.value,+b.lo.value,+b.n.value]).filter(([la,lo])=>la>30&&lo<-120);
+ try{localStorage.setItem('markertrail.ov1',JSON.stringify({t:Date.now(),d:overview}))}catch(e){}
+}
+function drawOverview(){
+ ovLayer.clearLayers();
+ const z=map.getZoom();if(routeIds||z>=7||!overview||!on.nrhp)return;
+ const size=Math.max(0.5,360/(256*2**z)*80),cells=new Map();let total=0;
+ const vb=map.getBounds().pad(0.1);
+ for(const [la,lo,n] of overview){const lat=la/2+0.25,lon=lo/2+0.25,k=Math.floor(lat/size)+','+Math.floor(lon/size);const c=cells.get(k)||{n:0,lat:0,lon:0};c.n+=n;c.lat+=lat*n;c.lon+=lon*n;cells.set(k,c)}
+ for(const c of cells.values()){
+  const ll=[c.lat/c.n,c.lon/c.n];if(vb.contains(ll))total+=c.n;
+  const d=Math.round(30+Math.min(28,Math.sqrt(c.n)/2.5));
+  L.marker(ll,{icon:L.divIcon({className:'ov',html:`<span style="width:${d}px;height:${d}px">${c.n>=1000?(c.n/1000).toFixed(1)+'k':c.n}</span>`,iconSize:[d,d]}),title:`${c.n} historic sites`,keyboard:true}).on('click',()=>map.setView(ll,Math.min(z+2,8))).addTo(ovLayer);
+ }
+ status(`${total.toLocaleString()} National Register historic sites in view. Tap a circle to zoom in; markers, memorials and Wikipedia stories appear as you get closer.`);
+}
+map.on('zoomend',drawOverview);
+loadOverview().then(()=>{drawOverview();hint()}).catch(()=>{});
+
 /* ---------- browse loading ---------- */
 const loadedOsm=[],loadedWd=[];let ctl=null,timer=null;
 map.on('moveend',()=>{clearTimeout(timer);timer=setTimeout(loadView,450);renderList();hint()});
-function hint(){const h=$('#hint');if(!routeIds&&map.getZoom()<7){h.textContent='Search a town above, tap "Near me", or zoom in to see historic places';h.style.display='block'}else h.style.display='none'}
+function hint(){const h=$('#hint');if(!routeIds&&map.getZoom()<7&&!(overview&&on.nrhp)){h.textContent='Search a town above, tap "Near me", or zoom in to see historic places';h.style.display='block'}else h.style.display='none'}
 let busy=false,again=false;const loadedWp=[];
 async function loadView(){
  if(routeIds)return;
- const z=map.getZoom();if(z<7){status('Search a town at the top, tap "Near me", or zoom in to see historic places.');return}
+ const z=map.getZoom();if(z<7){if(overview&&on.nrhp)drawOverview();else status('Search a town at the top, tap "Near me", or zoom in to see historic places.');return}
  if(busy){again=true;return}
  const b=map.getBounds().pad(0.2),c=map.getCenter();
  const needOsm=z>=11&&!loadedOsm.some(x=>x.contains(b));
@@ -420,7 +446,7 @@ async function planTrip(e){
   const pts=simplify(coords,0.05),cum=[0];
   for(let i=1;i<pts.length;i++)cum.push(cum[i-1]+hav(pts[i-1],pts[i]));
   route={a,b,pts,cum,km:r.distance/1000,min:r.duration/60};
-  routeIds=new Set();hint();
+  routeIds=new Set();hint();drawOverview();
   routeLine?.remove();endMarkers.forEach(m=>m.remove());
   routeLine=L.polyline(coords,{color:'#6b1d1d',weight:5,opacity:.85}).addTo(map);
   endMarkers=[a,b].map((p,i)=>L.circleMarker([p.lat,p.lon],{radius:8,color:'#fff',weight:3,fillColor:i?'#6b1d1d':'#1b1717',fillOpacity:1}).bindTooltip(i?'Destination':'Start').addTo(map));
@@ -463,7 +489,7 @@ function tripInfo(){
 }
 function clearTrip(){
  tripRun++;route=null;routeIds=null;routeLine?.remove();routeLine=null;endMarkers.forEach(m=>m.remove());endMarkers=[];
- renderStops();refreshMarkers();hint();loadView();status('Trip cleared. Showing every historic place on the map.');
+ renderStops();refreshMarkers();hint();drawOverview();loadView();status('Trip cleared. Showing every historic place on the map.');
 }
 
 /* ---------- trip stops & Google Maps hand-off ---------- */
@@ -685,7 +711,7 @@ $('#goForm').onsubmit=async e=>{e.preventDefault();const q=$('#go').value.trim()
 $('#clearTrip').onclick=clearTrip;
 $('#q').oninput=renderList;
 $('#maxMin').onchange=()=>{refreshMarkers();tripInfo()};
-$('#chips').onclick=e=>{const b=e.target.closest('[data-cat]');if(!b)return;on[b.dataset.cat]=!on[b.dataset.cat];chips();refreshMarkers()};
+$('#chips').onclick=e=>{const b=e.target.closest('[data-cat]');if(!b)return;on[b.dataset.cat]=!on[b.dataset.cat];chips();refreshMarkers();drawOverview();hint()};
 const openFrom=e=>{const rm=e.target.closest('[data-rm]');if(rm){const p=store.trip.find(t=>t.id===rm.dataset.rm);if(p)toggleStop(p);return}const b=e.target.closest('[data-id]');if(!b)return;const id=b.dataset.id;
  if(!places.has(id)){const v=store.visited[id]||store.trip.find(t=>t.id===id);if(v){map.setView([v.lat,v.lon],15);status('Loading that place…',true);setTimeout(()=>places.has(id)&&select(id),2500)}return}select(id)};
 $('#list').onclick=openFrom;$('#stops').onclick=openFrom;$('#passport').onclick=openFrom;
