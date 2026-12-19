@@ -127,8 +127,8 @@ details summary{cursor:pointer;font-weight:600;color:var(--mute);font-size:14px}
    <select id="maxMin">
     <option value="999">Any detour</option>
     <option value="5">5 minutes</option>
-    <option value="10" selected>10 minutes</option>
-    <option value="20">20 minutes</option>
+    <option value="10">10 minutes</option>
+    <option value="20" selected>20 minutes</option>
     <option value="30">30 minutes</option>
    </select>
    <div class="row2">
@@ -241,9 +241,9 @@ function fromOsm(e){
 
 /* ---------- data sources ---------- */
 const osmQ=f=>`[out:json][timeout:25];(nwr["historic"]["historic"!~"^(yes|no|boundary_stone|district|aqueduct|street_lamp)$"]${f};nwr["tourism"="information"]["board_type"~"histor"]${f};nwr["heritage"]["name"][!"historic"]${f};);out center tags 3000;`;
-async function overpass(q,signal){
+async function overpass(q,signal,tries=OVERPASS.length+1){
  let last;
- for(let attempt=0;attempt<OVERPASS.length+1;attempt++){
+ for(let attempt=0;attempt<tries;attempt++){
   const url=OVERPASS[attempt%OVERPASS.length];
   try{
    const r=await fetch(url,{method:'POST',body:new URLSearchParams({data:q}),signal:tsig(30000,signal)});
@@ -285,7 +285,7 @@ function addPlaces(list){
    const other=wdIndex.get(p.wikidata);
    if(other!==p.id&&places.has(other)){
     const o=places.get(other),rank={osm:3,wd:2,wp:1};
-    if(rank[p.src]<=rank[o.src]){if(p.src==='wd')o.nrhp=true;o.wikiUrl=o.wikiUrl||p.wikiUrl;o.wiki=o.wiki||p.wiki;ids.push(other);continue}
+    if(rank[p.src]<=rank[o.src]){if(p.src==='wd')o.nrhp=true;if(p.along!=null){o.along=p.along;o.off=p.off;o.detourMin=p.detourMin}o.wikiUrl=o.wikiUrl||p.wikiUrl;o.wiki=o.wiki||p.wiki;ids.push(other);continue}
     if(o.src==='wd'||o.nrhp)p.nrhp=true;p.wikiUrl=p.wikiUrl||o.wikiUrl;p.wiki=p.wiki||o.wiki;removePlace(other);
    }
   }
@@ -414,7 +414,7 @@ function project(pt,R){ // R: {pts,cum}
  return {off:best,along,idx};
 }
 // rough detour estimate: out and back on local roads (~40 km/h, 1.3x winding) plus 5 min to stop and read
-const estDetour=offKm=>offKm<0.05?2:Math.round(offKm*1.3*2/40*60+5);
+const estDetour=offKm=>offKm<0.05?2:Math.round(offKm*1.2*2/56*60+3);
 
 /* ---------- trip planning ---------- */
 let routeLine=null,endMarkers=[];
@@ -457,23 +457,28 @@ async function planTrip(e){
   // split into ~120 km chunks
   const chunks=[];let start=0;
   for(let i=1;i<pts.length;i++){if(cum[i]-cum[start]>=120||i===pts.length-1){chunks.push(pts.slice(start,i+1));start=i}}
-  for(let c=0;c<chunks.length;c++){
-   if(run!==tripRun)return;
-   status(`Searching for history along your route… part ${c+1} of ${chunks.length}`,true);
-   const ch=chunks[c];
-   const line=ch.map(p=>p[0].toFixed(5)+','+p[1].toFixed(5)).join(',');
+  const add=list=>{if(run!==tripRun)return;
+   for(const p of list){const pr=project([p.lat,p.lon],route);p.along=pr.along;p.off=pr.off;p.detourMin=estDetour(pr.off)}
+   for(const id of addPlaces(list.filter(p=>p.off<=R+0.05)))routeIds.add(id);
+   refreshMarkers();};
+  // quick sources first (Wikipedia + National Register), several at a time
+  const quick=[];
+  for(const ch of chunks){
    const lats=ch.map(p=>p[0]),lons=ch.map(p=>p[1]),padLa=R/110,padLo=R/(111*Math.cos(rad(lats[0])));
    const box=[Math.min(...lats)-padLa,Math.min(...lons)-padLo,Math.max(...lats)+padLa,Math.max(...lons)+padLo];
-   const samples=[];{let last=-1e9;const k0=pts.indexOf(ch[0]);for(let i=0;i<ch.length;i++){const d=cum[k0+i];if(d-last>=12||i===ch.length-1){samples.push(ch[i]);last=d}}}
-   const wp=await Promise.allSettled(samples.map(q=>wikiNear(q[0],q[1],8000)));
-   const [o,w]=await Promise.allSettled([overpass(osmQ(`(around:${Math.round(R*1000)},${line})`)),nrhpBox(box)]);
-   if(o.status==='rejected')tripErr=true;
+   quick.push(()=>nrhpBox(box));
+   let last=-1e9;const k0=pts.indexOf(ch[0]);
+   for(let i=0;i<ch.length;i++){const d=cum[k0+i];if(d-last>=12||i===ch.length-1){const q=ch[i];quick.push(()=>wikiNear(q[0],q[1],8000));last=d}}
+  }
+  let doneQ=0;const shown=()=>[...routeIds].filter(id=>places.has(id)&&visible(places.get(id))).length;
+  const worker=async()=>{while(quick.length&&run===tripRun){const job=quick.shift();try{add(await job())}catch(e){}doneQ++;status(`Searching along your route… ${shown()} places found so far`,true)}};
+  await Promise.all([worker(),worker(),worker(),worker()]);
+  // then the markers database, one stretch at a time
+  for(let c=0;c<chunks.length;c++){
    if(run!==tripRun)return;
-   const found=[...wp.flatMap(x=>x.status==='fulfilled'?x.value:[]),...(w.status==='fulfilled'?w.value:[]),...(o.status==='fulfilled'?o.value:[])];
-   for(const p of found){const pr=project([p.lat,p.lon],route);p.along=pr.along;p.off=pr.off;p.detourMin=estDetour(pr.off)}
-   const ok=found.filter(p=>p.off<=R+0.05);
-   for(const id of addPlaces(ok))routeIds.add(id);
-   refreshMarkers();
+   status(`${shown()} places found. Now adding roadside markers… part ${c+1} of ${chunks.length}`,true);
+   const line=chunks[c].map(p=>p[0].toFixed(5)+','+p[1].toFixed(5)).join(',');
+   try{add(await overpass(osmQ(`(around:${Math.round(R*1000)},${line})`),null,2))}catch(e){tripErr=true}
   }
   const n=[...routeIds].filter(id=>visible(places.get(id))).length;
   status(`${n} historic places along your ${fmtMi(route.km)} drive. Open the Places tab to see them in order.`+(tripErr?' The markers database was overloaded for part of the route, so some markers may be missing. Try again in a few minutes.':''));
