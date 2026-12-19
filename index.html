@@ -1,0 +1,672 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Marker Trail</title>
+<meta name="description" content="A map of historic markers and historic sites. Plan a road trip, see what history is along the way, read what happened at each place, and keep a family passport and field-trip journal.">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/MarkerCluster.min.css">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/MarkerCluster.Default.min.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alfa+Slab+One&family=Source+Sans+3:wght@400;600;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#151212);--panel:light-dark(#ffffff,#1c1818);--soft:light-dark(#f3efee,#272121);--line:light-dark(#e2dbd9,#3a3131);--ink:light-dark(#1b1717,#efe9e7);--mute:light-dark(#5f5654,#b4aaa7);--brand:#6b1d1d;--brand2:light-dark(#6b1d1d,#e7a3a3);--gold:#e2b13c}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Source Sans 3",system-ui,sans-serif;overflow:hidden;display:flex;flex-direction:column}
+header{background:var(--brand);color:#fff;display:flex;align-items:center;gap:10px;padding:8px 14px;flex-wrap:wrap}
+header h1{font:26px/1.05 "Alfa Slab One",Georgia,serif;margin:0;letter-spacing:.5px}
+header h1 span{color:var(--gold)}
+header .sp{flex:1}
+header button{background:rgba(255,255,255,.12);color:#fff;border:1px solid rgba(255,255,255,.35)}
+header button.on{background:var(--gold);color:#2a1010;border-color:var(--gold)}
+button,.btn{font:600 15px/1.2 inherit;font-family:inherit;min-height:40px;padding:8px 14px;border-radius:8px;border:1px solid var(--line);background:var(--soft);color:var(--ink);cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;gap:6px}
+button.pri,.btn.pri{background:var(--brand);color:#fff;border-color:var(--brand)}
+button:focus-visible,.btn:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+input,select,textarea{font:16px/1.3 inherit;font-family:inherit;padding:9px 10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);width:100%}
+main{flex:1;display:grid;grid-template-columns:410px minmax(0,1fr);min-height:0}
+#map{height:100%;min-height:0;background:#ddd}
+aside{display:flex;flex-direction:column;min-height:0;background:var(--panel);border-right:1px solid var(--line)}
+nav{display:flex;border-bottom:1px solid var(--line)}
+nav button{flex:1;border:0;border-radius:0;background:none;border-bottom:3px solid transparent;color:var(--mute);min-height:46px;justify-content:center}
+nav button.on{color:var(--brand2);border-bottom-color:var(--brand2)}
+#status{font-size:14px;color:var(--mute);padding:8px 14px;border-bottom:1px solid var(--line);display:flex;gap:8px;align-items:center}
+#status.busy::before{content:"";width:12px;height:12px;border-radius:50%;border:2px solid var(--brand2);border-right-color:transparent;animation:spin .8s linear infinite;flex:none}
+@keyframes spin{to{transform:rotate(360deg)}}
+section{display:none;overflow-y:auto;padding:14px;flex:1}
+section.on{display:block}
+label{font-size:14px;font-weight:600;color:var(--mute);display:block;margin:10px 0 4px}
+.row2{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 10px}
+.chip{font-size:14px;min-height:34px;padding:4px 10px;border-radius:20px}
+.chip i,.dot{width:12px;height:12px;border-radius:50%;display:inline-block;flex:none;border:2px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.25)}
+.chip.off{opacity:.45;text-decoration:line-through}
+ul{list-style:none;margin:0;padding:0}
+#list li button,.plist li button{width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;padding:10px 2px;align-items:flex-start;gap:10px;font-weight:400}
+#list li button:hover{background:var(--soft)}
+#list b,.plist b{display:block;font-weight:700}
+#list small,.plist small{display:block;color:var(--mute);font-size:13px}
+#list .dot{margin-top:5px}
+em.tag{font-style:normal;font-size:12px;font-weight:700;background:var(--gold);color:#2a1010;border-radius:10px;padding:1px 7px;margin-left:auto;flex:none}
+h2{font:24px/1.1 "Alfa Slab One",Georgia,serif;margin:0 0 6px;color:var(--brand2)}
+h3{font-size:17px;margin:18px 0 6px}
+.kind{color:var(--mute);font-size:14px;margin-bottom:10px}
+.plaque{background:var(--brand);color:#fff;border-radius:10px;padding:14px 16px;border:3px double var(--gold);font-size:15px;white-space:pre-line}
+.plaque b{display:block;color:var(--gold);font-size:12px;letter-spacing:.3px;margin-bottom:4px}
+.syn img{width:100%;max-height:220px;object-fit:cover;border-radius:8px;margin:8px 0}
+.mute{color:var(--mute);font-size:14px}
+.box{background:var(--soft);border-radius:10px;padding:12px 14px;margin:10px 0}
+.detour{font-weight:700;color:var(--brand2)}
+.lesson h4{margin:12px 0 4px;font-size:15px}
+.lesson ol,.lesson ul.b{padding-left:20px;list-style:revert;margin:4px 0}
+.grades{display:flex;gap:6px;flex-wrap:wrap}
+.grades button{min-height:36px;padding:4px 10px;font-size:14px}
+.grades button.on{background:var(--brand);color:#fff;border-color:var(--brand)}
+.badges{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px}
+.badge{text-align:center;padding:10px 6px;border-radius:10px;background:var(--soft);font-size:13px;line-height:1.25}
+.badge .med{width:46px;height:46px;border-radius:50%;margin:0 auto 6px;display:grid;place-items:center;font:20px "Alfa Slab One",serif;background:var(--line);color:var(--mute)}
+.badge.got .med{background:var(--gold);color:#2a1010;box-shadow:0 0 0 3px var(--brand) inset}
+.badge:not(.got){opacity:.6}
+.big{font:40px/1 "Alfa Slab One",serif;color:var(--brand2)}
+.bar{height:10px;background:var(--line);border-radius:5px;overflow:hidden;margin:3px 0 8px}
+.bar i{display:block;height:100%}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--brand);color:#fff;padding:12px 16px;border-radius:12px;box-shadow:0 6px 24px rgba(0,0,0,.3);z-index:2000;display:none;max-width:min(92vw,480px);border:2px solid var(--gold)}
+#toast button{margin-top:8px;background:var(--gold);color:#2a1010;border:0}
+#hint{position:absolute;z-index:500;top:10px;left:50%;transform:translateX(-50%);background:var(--panel);color:var(--ink);padding:6px 12px;border-radius:20px;font-size:14px;box-shadow:0 2px 10px rgba(0,0,0,.2);display:none}
+.mapwrap{position:relative;min-height:0}
+.pin span{display:block;width:18px;height:18px;border-radius:50%;border:2.5px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.5)}
+.pin.v span{border-color:var(--gold);border-width:4px}
+.pin.sel span{transform:scale(1.5)}
+.leaflet-container{font:inherit}
+details summary{cursor:pointer;font-weight:600;color:var(--mute);font-size:14px}
+@media(max-width:780px){
+ main{grid-template-columns:1fr;grid-template-rows:46vh minmax(0,1fr)}
+ .mapwrap{order:-1}
+ aside{border-right:0;border-top:1px solid var(--line)}
+ header h1{font-size:21px}
+ header .tag{display:none}
+}
+@media(prefers-reduced-motion:reduce){#status.busy::before{animation:none}}
+@media print{header,nav,#status,.mapwrap,.noprint{display:none!important}body{overflow:visible;display:block}main{display:block}aside{border:0}section{display:none!important;overflow:visible}section.printme{display:block!important}}
+</style>
+</head>
+<body>
+<header>
+ <h1>Marker <span>Trail</span></h1>
+ <div class="sp"></div>
+ <button id="nearBtn" type="button">Near me</button>
+ <button id="driveBtn" type="button" aria-pressed="false">Drive mode</button>
+</header>
+<main>
+<aside>
+ <nav>
+  <button type="button" data-tab="trip" class="on">Trip</button>
+  <button type="button" data-tab="places">Places</button>
+  <button type="button" data-tab="detail">Details</button>
+  <button type="button" data-tab="passport">Passport</button>
+ </nav>
+ <div id="status">Loading the map…</div>
+
+ <section id="trip" class="on">
+  <form id="tripForm">
+   <label for="from">Starting from</label>
+   <input id="from" placeholder="My location, or a town or address" autocomplete="off">
+   <label for="to">Going to</label>
+   <input id="to" placeholder="e.g. Gettysburg, PA" autocomplete="off" required>
+   <label for="detour">Show places up to this far off the road</label>
+   <select id="detour">
+    <option value="0.4">¼ mile</option>
+    <option value="0.8">½ mile</option>
+    <option value="1.6" selected>1 mile</option>
+    <option value="3.2">2 miles</option>
+    <option value="8">5 miles</option>
+   </select>
+   <label for="maxMin">Only show stops that add at most</label>
+   <select id="maxMin">
+    <option value="999">Any detour</option>
+    <option value="5">5 minutes</option>
+    <option value="10" selected>10 minutes</option>
+    <option value="20">20 minutes</option>
+    <option value="30">30 minutes</option>
+   </select>
+   <div class="row2">
+    <button class="pri" type="submit">Find history on my route</button>
+    <button type="button" id="clearTrip">Clear trip</button>
+   </div>
+  </form>
+  <div id="tripInfo"></div>
+  <h3>Stops I've picked</h3>
+  <p class="mute" id="stopsNote">Open any place and tap "Add to my trip". Then send the whole trip to Google Maps for turn-by-turn directions.</p>
+  <ul class="plist" id="stops"></ul>
+  <div class="row2"><a class="btn pri" id="gmTrip" href="#" target="_blank" rel="noopener" hidden>Open trip in Google Maps</a></div>
+  <h3>Drive mode</h3>
+  <p class="mute">Turn on Drive mode at the top and keep this page open. It follows your location and speaks up when you are near a historic place.</p>
+  <label for="alertR">Alert me when a place is within</label>
+  <select id="alertR"><option value="0.3">0.2 miles</option><option value="0.8" selected>½ mile</option><option value="1.6">1 mile</option></select>
+  <label><input type="checkbox" id="speakSyn" checked style="width:auto"> Read the story aloud, not just the name</label>
+ </section>
+
+ <section id="places">
+  <input id="q" type="search" placeholder="Filter by name or type" aria-label="Filter places">
+  <div class="chips" id="chips"></div>
+  <p class="mute" id="count"></p>
+  <ul id="list"></ul>
+ </section>
+
+ <section id="detail"><p class="mute">Tap a pin on the map or a place in the list to read its story.</p></section>
+
+ <section id="passport"></section>
+</aside>
+<div class="mapwrap"><div id="map"></div><div id="hint"></div></div>
+</main>
+<div id="toast" role="status"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/leaflet.markercluster.min.js"></script>
+<script>
+{
+/* ---------- helpers ---------- */
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const cap=s=>s?s[0].toUpperCase()+s.slice(1):s;
+const KM_MI=0.621371;
+const fmtMi=km=>{const m=km*KM_MI;return (m<0.1?'<0.1':m<10?m.toFixed(1):Math.round(m))+' mi'};
+const rad=d=>d*Math.PI/180;
+function hav(a,b){const R=6371,dLa=rad(b[0]-a[0]),dLo=rad(b[1]-a[1]);const h=Math.sin(dLa/2)**2+Math.cos(rad(a[0]))*Math.cos(rad(b[0]))*Math.sin(dLo/2)**2;return 2*R*Math.asin(Math.sqrt(h))}
+const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function getJSON(url,opt){const r=await fetch(url,opt);if(!r.ok)throw new Error(r.status);return r.json()}
+function status(t,busy){const s=$('#status');s.textContent=t;s.classList.toggle('busy',!!busy)}
+let toastT;
+function toast(html,ms=9000){const t=$('#toast');t.innerHTML=html;t.style.display='block';clearTimeout(toastT);toastT=setTimeout(()=>t.style.display='none',ms)}
+
+const CATS={
+ marker:{label:'Markers & memorials',color:'#0f6a8b'},
+ site:{label:'Historic sites & buildings',color:'#b4471b'},
+ military:{label:'Battles & forts',color:'#3d4148'},
+ arch:{label:'Archaeology & ruins',color:'#9a7000'},
+ nrhp:{label:'National Register',color:'#6d2b7d'}
+};
+const OVERPASS=['https://overpass-api.de/api/interpreter','https://overpass.private.coffee/api/interpreter'];
+
+/* ---------- saved data (this browser only) ---------- */
+const KEY='markertrail.v1';
+let store={visited:{},notes:{},trip:[]};
+try{Object.assign(store,JSON.parse(localStorage.getItem(KEY)||'{}'))}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(store))}catch(e){}};
+
+/* ---------- state ---------- */
+const places=new Map(), wdIndex=new Map(), markers=new Map();
+const on={marker:true,site:true,military:true,arch:true,nrhp:true};
+let route=null, routeIds=null, selected=null;
+
+/* ---------- map ---------- */
+const map=L.map('map').setView([39.5,-96],4);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors · data from OpenStreetMap, Wikidata, Wikipedia'}).addTo(map);
+const cluster=L.markerClusterGroup({maxClusterRadius:45,disableClusteringAtZoom:16,chunkedLoading:true,showCoverageOnHover:false});
+map.addLayer(cluster);
+const icons={};
+function icon(p){const k=p.cat+(store.visited[p.id]?'v':'')+(selected===p.id?'s':'');
+ return icons[k]||(icons[k]=L.divIcon({className:'pin'+(store.visited[p.id]?' v':'')+(selected===p.id?' sel':''),html:`<span style="background:${CATS[p.cat].color}"></span>`,iconSize:[18,18]}))}
+
+/* ---------- classify OpenStreetMap features ---------- */
+function classify(t){
+ const h=t.historic||'';
+ if(t.tourism==='information'||/^(memorial|marker|plaque|milestone|wayside_shrine|wayside_cross|stone|highwaymarker)$/.test(h))return 'marker';
+ if(/^(battlefield|fort|cannon|tank|bunker|military|city_gate|citywalls|aircraft)$/.test(h))return 'military';
+ if(/^(archaeological_site|ruins|tomb|rune_stone|cairn|megalith|petroglyph)$/.test(h))return 'arch';
+ return 'site';
+}
+function kindLabel(t){
+ if(t.tourism==='information')return 'History information board';
+ const h=t.historic;
+ if(h==='memorial'){const m=t.memorial;if(m==='plaque'||m==='blue_plaque'||m==='board')return 'Historical marker';return m?cap(m.replace(/_/g,' '))+' memorial':'Memorial'}
+ if(h==='archaeological_site')return 'Archaeological site';
+ if(h)return cap(h.replace(/_/g,' '));
+ if(t.heritage)return 'Heritage-listed place';
+ return 'Historic place';
+}
+function fromOsm(e){
+ const t=e.tags||{};const lat=e.lat??e.center?.lat, lon=e.lon??e.center?.lon;
+ if(lat==null)return null;
+ let name=t['name:en']||t.name||t['memorial:name']||t.subject||'';
+ if(!name&&t.inscription)name=t.inscription.split(/\s+/).slice(0,8).join(' ')+'…';
+ if(!name&&!t.description&&!t.wikipedia&&!t.wikidata)return null;
+ return {id:e.type[0]+e.id,src:'osm',osm:e.type+'/'+e.id,lat,lon,name:name||kindLabel(t),cat:classify(t),kind:kindLabel(t),tags:t,wiki:t.wikipedia,wikidata:t.wikidata,date:t.start_date||t['memorial:date']||t.date||''};
+}
+
+/* ---------- data sources ---------- */
+const osmQ=f=>`[out:json][timeout:90];(nwr["historic"]["historic"!~"^(yes|no|boundary_stone|district|aqueduct|street_lamp)$"]${f};nwr["tourism"="information"]["board_type"~"histor"]${f};nwr["heritage"]["name"][!"historic"]${f};);out center tags 4000;`;
+async function overpass(q,signal){
+ let last;
+ for(let attempt=0;attempt<4;attempt++){
+  const url=OVERPASS[attempt%OVERPASS.length];
+  try{
+   const r=await fetch(url,{method:'POST',body:new URLSearchParams({data:q}),signal});
+   if(r.status===429||r.status===504){last=new Error('busy');await sleep(1500*(attempt+1));continue}
+   if(!r.ok)throw new Error(r.status);
+   const j=await r.json();return j.elements.map(fromOsm).filter(Boolean);
+  }catch(e){if(signal?.aborted)throw e;last=e}
+ }
+ throw last;
+}
+function inUS(s,w,n,e){return n>17&&s<72&&w<-64&&e>-180}
+async function nrhpBox([s,w,n,e],signal){
+ if(!inUS(s,w,n,e))return [];
+ const q=`SELECT ?item ?itemLabel ?itemDescription ?coord ?article WHERE {
+SERVICE wikibase:box {?item wdt:P625 ?coord. bd:serviceParam wikibase:cornerSouthWest "Point(${w} ${s})"^^geo:wktLiteral; wikibase:cornerNorthEast "Point(${e} ${n})"^^geo:wktLiteral.}
+?item wdt:P649 ?nrhp.
+OPTIONAL{?article schema:about ?item; schema:isPartOf <https://en.wikipedia.org/>.}
+SERVICE wikibase:label{bd:serviceParam wikibase:language "en".}} LIMIT 3000`;
+ const j=await getJSON('https://query.wikidata.org/sparql?format=json&query='+encodeURIComponent(q),{signal,headers:{Accept:'application/sparql-results+json'}});
+ const seen=new Set(),out=[];
+ for(const b of j.results.bindings){
+  const qid=b.item.value.split('/').pop();if(seen.has(qid))continue;seen.add(qid);
+  const m=/Point\(([-\d.eE]+) ([-\d.eE]+)\)/.exec(b.coord.value);if(!m)continue;
+  out.push({id:'wd'+qid,src:'wd',lat:+m[2],lon:+m[1],name:b.itemLabel?.value||qid,cat:'nrhp',kind:'National Register of Historic Places',tags:{},wikidata:qid,wikiUrl:b.article?.value,desc:b.itemDescription?.value||'',date:''});
+ }
+ return out;
+}
+function addPlaces(list){
+ const ids=[];
+ for(const p of list){
+  if(p.src==='wd'){
+   const other=wdIndex.get(p.wikidata);
+   if(other&&other!==p.id&&places.has(other)){const o=places.get(other);o.nrhp=true;if(!o.wikiUrl)o.wikiUrl=p.wikiUrl;ids.push(other);continue}
+  }else if(p.wikidata&&wdIndex.has(p.wikidata)){
+   const other=wdIndex.get(p.wikidata);
+   if(other.startsWith('wd')&&places.has(other)){const o=places.get(other);p.nrhp=true;p.wikiUrl=p.wikiUrl||o.wikiUrl;removePlace(other)}
+  }
+  const old=places.get(p.id);
+  if(old){for(const k of ['along','off','detourMin','nrhp'])if(old[k]!=null&&p[k]==null)p[k]=old[k]}
+  if(old)Object.assign(old,p,{syn:old.syn});else places.set(p.id,p);
+  if(p.wikidata)wdIndex.set(p.wikidata,p.id);
+  ids.push(p.id);
+ }
+ return ids;
+}
+function removePlace(id){const m=markers.get(id);if(m){cluster.removeLayer(m);markers.delete(id)}places.delete(id);routeIds?.delete(id)}
+
+/* ---------- markers & list ---------- */
+const maxMin=()=>+$('#maxMin').value;
+function visible(p){
+ if(!on[p.cat])return false;
+ if(routeIds){if(!routeIds.has(p.id))return false;if(p.detourMin>maxMin())return false}
+ return true;
+}
+function refreshMarkers(){
+ const add=[],rem=[];
+ for(const p of places.values()){
+  let m=markers.get(p.id);const v=visible(p);
+  if(!m){if(!v)continue;m=L.marker([p.lat,p.lon],{icon:icon(p),title:p.name,keyboard:true});m.on('click',()=>select(p.id));markers.set(p.id,m);add.push(m);continue}
+  const has=cluster.hasLayer(m);if(v&&!has)add.push(m);else if(!v&&has)rem.push(m);
+ }
+ if(rem.length)cluster.removeLayers(rem);if(add.length)cluster.addLayers(add);
+ renderList();
+}
+function setIcon(id){const p=places.get(id),m=markers.get(id);if(p&&m)m.setIcon(icon(p))}
+function chips(){
+ $('#chips').innerHTML=Object.entries(CATS).map(([k,c])=>`<button type="button" class="chip${on[k]?'':' off'}" data-cat="${k}" aria-pressed="${on[k]}"><i style="background:${c.color}"></i>${c.label}</button>`).join('');
+}
+function renderList(){
+ let arr=[...places.values()].filter(visible);
+ if(routeIds){arr.sort((a,b)=>a.along-b.along)}
+ else{const b=map.getBounds(),c=map.getCenter();arr=arr.filter(p=>b.contains([p.lat,p.lon]));arr.forEach(p=>p.d=hav([c.lat,c.lng],[p.lat,p.lon]));arr.sort((a,b)=>a.d-b.d)}
+ const q=$('#q').value.trim().toLowerCase();
+ if(q)arr=arr.filter(p=>(p.name+' '+p.kind).toLowerCase().includes(q));
+ $('#count').textContent=routeIds?`${arr.length} places along your route, in the order you reach them.`:`${arr.length} places in this part of the map, closest to the center first.`;
+ $('#list').innerHTML=arr.slice(0,300).map(p=>`<li><button type="button" data-id="${esc(p.id)}"><i class="dot" style="background:${CATS[p.cat].color}"></i><span><b>${esc(p.name)}</b><small>${esc(p.kind)}${p.nrhp?' · National Register':''}${routeIds?` · mile ${Math.round(p.along*KM_MI)} · ${detourText(p)}`:''}</small></span>${store.visited[p.id]?'<em class="tag">Visited</em>':''}</button></li>`).join('')+(arr.length>300?`<li class="mute">Showing the first 300. Zoom in or filter to see the rest.</li>`:'');
+}
+const detourText=p=>p.off<0.05?'right on your route':`${fmtMi(p.off)} off route, about +${p.detourMin} min`;
+
+/* ---------- browse loading ---------- */
+const loadedOsm=[],loadedWd=[];let ctl=null,timer=null;
+map.on('moveend',()=>{clearTimeout(timer);timer=setTimeout(loadView,450);renderList();hint()});
+function hint(){const h=$('#hint');if(!routeIds&&map.getZoom()<10){h.textContent='Zoom in to see historic places';h.style.display='block'}else h.style.display='none'}
+async function loadView(){
+ if(routeIds)return;
+ const z=map.getZoom();if(z<10){status('Zoom in to a town or county to load its historic places.');return}
+ const b=map.getBounds().pad(0.2);
+ const needOsm=z>=11&&!loadedOsm.some(x=>x.contains(b));
+ const needWd=!loadedWd.some(x=>x.contains(b));
+ if(!needOsm&&!needWd)return;
+ ctl?.abort();ctl=new AbortController();const sig=ctl.signal;
+ const bb=[b.getSouth(),b.getWest(),b.getNorth(),b.getEast()].map(v=>+v.toFixed(5));
+ status('Looking for historic places here…',true);
+ const [o,w]=await Promise.allSettled([needOsm?overpass(osmQ(`(${bb.join(',')})`),sig):Promise.resolve(null),needWd?nrhpBox(bb,sig):Promise.resolve(null)]);
+ if(sig.aborted)return;
+ if(o.status==='fulfilled'&&o.value){addPlaces(o.value);loadedOsm.push(b)}
+ if(w.status==='fulfilled'&&w.value){addPlaces(w.value);loadedWd.push(b)}
+ refreshMarkers();
+ const n=$('#list').children.length;
+ status(o.status==='rejected'?'The marker database is busy right now. Move the map a little to try again.':z<11?`${n} National Register places in view. Zoom in one more step to add markers and memorials.`:`${n} historic places in view.`);
+}
+
+/* ---------- geometry for routes ---------- */
+function xy(p,k){return [p[1]*111.32*k,p[0]*110.574]}
+function simplify(pts,tol){
+ if(pts.length<3)return pts;
+ const k=Math.cos(rad(pts.reduce((s,p)=>s+p[0],0)/pts.length));
+ const P=pts.map(p=>xy(p,k)),keep=new Uint8Array(pts.length);keep[0]=keep[pts.length-1]=1;
+ const stack=[[0,pts.length-1]];
+ while(stack.length){const [a,b]=stack.pop();let md=0,mi=-1;const [ax,ay]=P[a],[bx,by]=P[b],dx=bx-ax,dy=by-ay,L2=dx*dx+dy*dy;
+  for(let i=a+1;i<b;i++){const [px,py]=P[i];let t=L2?((px-ax)*dx+(py-ay)*dy)/L2:0;t=Math.max(0,Math.min(1,t));const d=Math.hypot(px-ax-t*dx,py-ay-t*dy);if(d>md){md=d;mi=i}}
+  if(md>tol){keep[mi]=1;stack.push([a,mi],[mi,b])}}
+ return pts.filter((_,i)=>keep[i]);
+}
+function project(pt,R){ // R: {pts,cum}
+ let best=1e9,along=0,idx=0;
+ for(let i=0;i<R.pts.length-1;i++){
+  const a=R.pts[i],b=R.pts[i+1],k=Math.cos(rad(a[0]));
+  const [ax,ay]=xy(a,k),[bx,by]=xy(b,k),[px,py]=xy(pt,k);const dx=bx-ax,dy=by-ay,L2=dx*dx+dy*dy;
+  let t=L2?((px-ax)*dx+(py-ay)*dy)/L2:0;t=Math.max(0,Math.min(1,t));
+  const d=Math.hypot(px-ax-t*dx,py-ay-t*dy);
+  if(d<best){best=d;along=R.cum[i]+t*Math.sqrt(L2);idx=i}
+ }
+ return {off:best,along,idx};
+}
+// rough detour estimate: out and back on local roads (~40 km/h, 1.3x winding) plus 5 min to stop and read
+const estDetour=offKm=>offKm<0.05?2:Math.round(offKm*1.3*2/40*60+5);
+
+/* ---------- trip planning ---------- */
+let routeLine=null,endMarkers=[];
+async function geocode(q){
+ if(/^my location$/i.test(q)||!q)return myLoc();
+ try{const j=await getJSON('https://nominatim.openstreetmap.org/search?format=json&limit=1&q='+encodeURIComponent(q));if(j[0])return {lat:+j[0].lat,lon:+j[0].lon,name:j[0].display_name.split(',').slice(0,2).join(',')}}catch(e){}
+ const j=await getJSON('https://photon.komoot.io/api/?limit=1&q='+encodeURIComponent(q));
+ const f=j.features?.[0];if(!f)throw new Error(`Couldn't find "${q}". Try adding the state.`);
+ return {lat:f.geometry.coordinates[1],lon:f.geometry.coordinates[0],name:f.properties.name||q};
+}
+function myLoc(){return new Promise((res,rej)=>{if(!navigator.geolocation)return rej(new Error('This browser cannot share your location. Type a starting place instead.'));navigator.geolocation.getCurrentPosition(p=>res({lat:p.coords.latitude,lon:p.coords.longitude,name:'My location'}),()=>rej(new Error('Location is off. Type a starting place instead.')),{enableHighAccuracy:true,timeout:15000})})}
+async function osrm(pts){
+ const s=pts.map(p=>`${p.lon.toFixed(6)},${p.lat.toFixed(6)}`).join(';');
+ const j=await getJSON(`https://router.project-osrm.org/route/v1/driving/${s}?overview=full&geometries=geojson`);
+ if(!j.routes?.length)throw new Error('No driving route found between those places.');
+ return j.routes[0];
+}
+let tripRun=0;
+async function planTrip(e){
+ e.preventDefault();
+ const run=++tripRun;
+ try{
+  status('Finding your places…',true);
+  const a=await geocode($('#from').value.trim()),b=await geocode($('#to').value.trim());
+  status('Planning the drive…',true);
+  const r=await osrm([a,b]);
+  const coords=r.geometry.coordinates.map(([x,y])=>[y,x]);
+  ctl?.abort();
+  const pts=simplify(coords,0.05),cum=[0];
+  for(let i=1;i<pts.length;i++)cum.push(cum[i-1]+hav(pts[i-1],pts[i]));
+  route={a,b,pts,cum,km:r.distance/1000,min:r.duration/60};
+  routeIds=new Set();hint();
+  routeLine?.remove();endMarkers.forEach(m=>m.remove());
+  routeLine=L.polyline(coords,{color:'#6b1d1d',weight:5,opacity:.85}).addTo(map);
+  endMarkers=[a,b].map((p,i)=>L.circleMarker([p.lat,p.lon],{radius:8,color:'#fff',weight:3,fillColor:i?'#6b1d1d':'#1b1717',fillOpacity:1}).bindTooltip(i?'Destination':'Start').addTo(map));
+  map.fitBounds(routeLine.getBounds(),{padding:[30,30]});
+  refreshMarkers();
+  renderStops();
+  const R=+$('#detour').value;
+  // split into ~120 km chunks
+  const chunks=[];let start=0;
+  for(let i=1;i<pts.length;i++){if(cum[i]-cum[start]>=120||i===pts.length-1){chunks.push(pts.slice(start,i+1));start=i}}
+  for(let c=0;c<chunks.length;c++){
+   if(run!==tripRun)return;
+   status(`Searching for history along your route… part ${c+1} of ${chunks.length}`,true);
+   const ch=chunks[c];
+   const line=ch.map(p=>p[0].toFixed(5)+','+p[1].toFixed(5)).join(',');
+   const lats=ch.map(p=>p[0]),lons=ch.map(p=>p[1]),padLa=R/110,padLo=R/(111*Math.cos(rad(lats[0])));
+   const box=[Math.min(...lats)-padLa,Math.min(...lons)-padLo,Math.max(...lats)+padLa,Math.max(...lons)+padLo];
+   const [o,w]=await Promise.allSettled([overpass(osmQ(`(around:${Math.round(R*1000)},${line})`)),nrhpBox(box)]);
+   if(run!==tripRun)return;
+   const found=[...(o.status==='fulfilled'?o.value:[]),...(w.status==='fulfilled'?w.value:[])];
+   for(const p of found){const pr=project([p.lat,p.lon],route);p.along=pr.along;p.off=pr.off;p.detourMin=estDetour(pr.off)}
+   const ok=found.filter(p=>p.off<=R+0.05);
+   for(const id of addPlaces(ok))routeIds.add(id);
+   refreshMarkers();
+  }
+  const n=[...routeIds].filter(id=>visible(places.get(id))).length;
+  status(`${n} historic places along your ${fmtMi(route.km)} drive. Open the Places tab to see them in order.`);
+  renderStops();
+ }catch(err){status(err.message||'Something went wrong planning the trip. Try again in a minute.')}
+}
+function tripInfo(){
+ if(!route){$('#tripInfo').innerHTML='';return}
+ const h=Math.floor(route.min/60),m=Math.round(route.min%60);
+ const n=routeIds?[...routeIds].filter(id=>places.has(id)&&visible(places.get(id))).length:0;
+ const extra=store.trip.reduce((s,t)=>s+(places.get(t.id)?.detourMin||0),0);
+ $('#tripInfo').innerHTML=`<div class="box"><b>${esc(route.a.name)} → ${esc(route.b.name)}</b><br>${fmtMi(route.km)} · ${h?h+' h ':''}${m} min driving · ${n} historic places nearby${store.trip.length?`<br><span class="detour">Your ${store.trip.length} stop${store.trip.length>1?'s':''} add about ${extra} min.</span>`:''}</div>`;
+}
+function clearTrip(){
+ tripRun++;route=null;routeIds=null;routeLine?.remove();routeLine=null;endMarkers.forEach(m=>m.remove());endMarkers=[];
+ renderStops();refreshMarkers();hint();loadView();status('Trip cleared. Showing every historic place on the map.');
+}
+
+/* ---------- trip stops & Google Maps hand-off ---------- */
+const gmDir=(dest,origin,way)=>'https://www.google.com/maps/dir/?api=1&travelmode=driving&destination='+encodeURIComponent(dest)+(origin?'&origin='+encodeURIComponent(origin):'')+(way?.length?'&waypoints='+encodeURIComponent(way.join('|')):'');
+const ll=p=>p.lat.toFixed(6)+','+p.lon.toFixed(6);
+function renderStops(){
+ const s=[...store.trip];
+ if(route)s.sort((x,y)=>(places.get(x.id)?.along??0)-(places.get(y.id)?.along??0));
+ $('#stops').innerHTML=s.map(t=>`<li style="display:flex;align-items:center;gap:6px"><button type="button" data-id="${esc(t.id)}" style="flex:1"><span><b>${esc(t.name)}</b><small>${places.get(t.id)?.detourMin!=null?'+'+places.get(t.id).detourMin+' min':''}</small></span></button><button type="button" data-rm="${esc(t.id)}" aria-label="Remove ${esc(t.name)}">Remove</button></li>`).join('');
+ $('#stopsNote').hidden=s.length>0;
+ const a=$('#gmTrip');
+ if(s.length||route){
+  const way=s.slice(0,9).map(ll);
+  const dest=route?ll(route.b):way.pop();
+  a.href=gmDir(dest,route&&route.a.name!=='My location'?ll(route.a):'',way);a.hidden=false;
+  a.title=s.length>9?'Google Maps takes up to 9 stops at a time, so only the first 9 are sent.':'';
+ }else a.hidden=true;
+ tripInfo();
+}
+function toggleStop(p){
+ const i=store.trip.findIndex(t=>t.id===p.id);
+ if(i>=0)store.trip.splice(i,1);else store.trip.push({id:p.id,name:p.name,lat:p.lat,lon:p.lon});
+ save();renderStops();
+}
+
+/* ---------- synopsis ---------- */
+async function wikiSummary(lang,title){
+ const j=await getJSON(`https://${lang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title.replace(/ /g,'_'))}`);
+ if(j.type==='disambiguation')return null;
+ return {text:j.extract,img:j.thumbnail?.source,url:j.content_urls?.desktop?.page,title:j.title};
+}
+async function synopsis(p){
+ if(p.syn!==undefined)return p.syn;
+ let s=null;
+ try{
+  if(p.wiki){const [lang,...t]=p.wiki.includes(':')?p.wiki.split(':'):['en',p.wiki];s=await wikiSummary(lang.length<=3?lang:'en',t.join(':'))}
+  if(!s&&p.wikiUrl){const m=/https:\/\/(\w+)\.wikipedia\.org\/wiki\/(.+)$/.exec(p.wikiUrl);if(m)s=await wikiSummary(m[1],decodeURIComponent(m[2]))}
+  if(!s&&p.wikidata){
+   const j=await getJSON(`https://www.wikidata.org/w/api.php?action=wbgetentities&ids=${encodeURIComponent(p.wikidata)}&props=sitelinks|descriptions&sitefilter=enwiki&languages=en&format=json&origin=*`);
+   const ent=j.entities?.[p.wikidata];const t=ent?.sitelinks?.enwiki?.title;
+   if(t)s=await wikiSummary('en',t);
+   if(!s&&ent?.descriptions?.en)p.desc=p.desc||ent.descriptions.en.value;
+  }
+ }catch(e){}
+ p.syn=s;return s;
+}
+async function nearbyArticles(p){
+ try{const j=await getJSON(`https://en.wikipedia.org/w/api.php?action=query&list=geosearch&gscoord=${p.lat}|${p.lon}&gsradius=800&gslimit=6&format=json&origin=*`);return j.query?.geosearch||[]}catch(e){return []}
+}
+
+/* ---------- details ---------- */
+function showTab(t){document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.tab===t));document.querySelectorAll('aside section').forEach(s=>s.classList.toggle('on',s.id===t));if(t==='passport')renderPassport()}
+let grade='3-5';
+async function select(id){
+ const p=places.get(id);if(!p)return;
+ const prev=selected;selected=id;if(prev)setIcon(prev);setIcon(id);
+ showTab('detail');
+ if(map.getZoom()<14)map.setView([p.lat,p.lon],15);else map.panTo([p.lat,p.lon]);
+ renderDetail(p,true);
+ await synopsis(p);
+ if(selected!==id)return;
+ renderDetail(p,false);
+ if(!p.syn&&!p.tags.inscription&&!p.tags.description&&!p.desc){
+  const near=await nearbyArticles(p);if(selected!==id)return;
+  const el=$('#nearby');if(el&&near.length)el.innerHTML=`<h3>Wikipedia articles near this spot</h3><p class="mute">This place has no write-up yet. One of these nearby articles may tell its story.</p><ul class="b" style="padding-left:20px;list-style:disc">${near.map(n=>`<li><a href="https://en.wikipedia.org/wiki/${encodeURIComponent(n.title.replace(/ /g,'_'))}" target="_blank" rel="noopener">${esc(n.title)}</a> <span class="mute">${Math.round(n.dist)} m away</span></li>`).join('')}</ul>`;
+ }
+ if(route&&p.off>0.05&&p.exactMin==null)exactDetour(p);
+}
+function storyText(p){return [p.tags.inscription,p.syn?.text,p.tags.description,p.desc].filter(Boolean).join('\n\n')}
+function renderDetail(p,loading){
+ const t=p.tags,s=p.syn,v=store.visited[p.id],inTrip=store.trip.some(x=>x.id===p.id);
+ $('#detail').innerHTML=`
+ <h2>${esc(p.name)}</h2>
+ <div class="kind"><i class="dot" style="background:${CATS[p.cat].color}"></i> ${esc(p.kind)}${p.nrhp?' · on the National Register of Historic Places':''}${p.date?' · '+esc(p.date):''}</div>
+ ${route&&p.along!=null?`<div class="box">At mile ${Math.round(p.along*KM_MI)} of your trip. <span class="detour" id="detourLine">${p.off<0.05?'Right on your route.':`${fmtMi(p.off)} off the road, about +${p.exactMin??p.detourMin} min${p.exactMin==null?' (estimate)':''}.`}</span></div>`:''}
+ ${t.inscription?`<div class="plaque"><b>What the marker says</b>${esc(t.inscription)}</div>`:''}
+ <div class="syn">${loading?'<p class="mute">Loading the story…</p>':s?`${s.img?`<img src="${esc(s.img)}" alt="${esc(s.title)}">`:''}<h3>The story</h3><p>${esc(s.text)}</p><p class="mute">From Wikipedia: <a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title)}</a></p>`:(t.description||p.desc)?`<h3>About this place</h3><p>${esc(t.description||p.desc)}</p>`:t.inscription?'':'<p class="mute">No write-up has been added for this place yet.</p>'}</div>
+ <div id="nearby"></div>
+ <div class="row2 noprint">
+  <a class="btn pri" href="${gmDir(ll(p))}" target="_blank" rel="noopener">Directions</a>
+  <button type="button" id="dTrip">${inTrip?'Remove from my trip':'Add to my trip'}</button>
+  <button type="button" id="dSpeak">Read aloud</button>
+  <button type="button" id="dVisit">${v?'Visited '+esc(v.at):'Mark as visited'}</button>
+ </div>
+ <label for="dNote">Journal: what did you notice or learn here?</label>
+ <textarea id="dNote" rows="3" placeholder="Write or have your kids write a few lines">${esc(store.notes[p.id]||'')}</textarea>
+ <div id="lesson" class="lesson"></div>
+ <h3>Learn more</h3>
+ <p class="mute">${p.osm?`<a href="https://www.openstreetmap.org/${esc(p.osm)}" target="_blank" rel="noopener">OpenStreetMap</a> · `:''}${p.wikidata?`<a href="https://www.wikidata.org/wiki/${esc(p.wikidata)}" target="_blank" rel="noopener">Wikidata</a> · `:''}<a href="https://www.google.com/search?q=${encodeURIComponent(p.name+' site:hmdb.org')}" target="_blank" rel="noopener">Find on HMdb</a> · <a href="https://www.loc.gov/search/?q=${encodeURIComponent(p.name)}" target="_blank" rel="noopener">Library of Congress</a></p>`;
+ $('#dTrip').onclick=()=>{toggleStop(p);renderDetail(p,false)};
+ $('#dSpeak').onclick=()=>speak(`${p.name}. ${p.kind}. ${storyText(p)}`);
+ $('#dVisit').onclick=()=>{if(store.visited[p.id])delete store.visited[p.id];else store.visited[p.id]={name:p.name,cat:p.cat,kind:p.kind,lat:p.lat,lon:p.lon,at:today()};save();setIcon(p.id);renderDetail(p,false);renderList();if(store.visited[p.id])newBadges()};
+ $('#dNote').oninput=e=>{store.notes[p.id]=e.target.value;if(!store.visited[p.id]&&e.target.value.trim()){}save()};
+ if(!loading)renderLesson(p);
+}
+async function exactDetour(p){
+ // real road time: (point before) → place → (point after) minus (before → after) directly
+ const i=project([p.lat,p.lon],route).idx;
+ const back=route.cum[i]-3,fwd=route.cum[i+1]+3;
+ const at=d=>{let j=route.cum.findIndex(c=>c>=d);if(j<0)j=route.pts.length-1;const q=route.pts[Math.max(0,j)];return {lat:q[0],lon:q[1]}};
+ const A=at(Math.max(0,back)),B=at(fwd);
+ try{
+  const [via,direct]=await Promise.all([osrm([A,{lat:p.lat,lon:p.lon},B]),osrm([A,B])]);
+  p.exactMin=Math.max(1,Math.round((via.duration-direct.duration)/60+5));p.detourMin=p.exactMin;
+  const el=$('#detourLine');if(el&&selected===p.id)el.textContent=`${fmtMi(p.off)} off the road, about +${p.exactMin} min with a 5-minute stop.`;
+  renderList();tripInfo();
+ }catch(e){}
+}
+
+/* ---------- lesson packs ---------- */
+const THEMES={
+ marker:{big:'Why do communities put up markers?',vocab:[['commemorate','to honor and remember an event or person'],['inscription','words carved or cast onto a marker or monument'],['primary source','something made at the time an event happened, like a letter or photo']],act:'Copy one sentence from the marker word for word. Then rewrite it in your own words.'},
+ site:{big:'How did people live and work in this place?',vocab:[['architecture','the style and design of buildings'],['preservation','protecting old places so they last'],['heritage','the history and traditions passed down to us']],act:'Sketch the building or place. Label one feature that looks different from buildings made today.'},
+ military:{big:'Why was this place important in a conflict?',vocab:[['strategy','a plan to reach a goal, like winning a battle'],['terrain','the shape of the land: hills, rivers, forests'],['casualties','people killed, wounded, captured or missing']],act:'Look around at the land. Draw a simple map showing hills, water and roads, and mark where you think each side stood.'},
+ arch:{big:'What can objects and ruins tell us about people long ago?',vocab:[['archaeology','studying the past by digging up and examining what people left behind'],['artifact','an object made or used by people'],['excavation','carefully digging to uncover remains']],act:'Make a list of three things people might have left here, and what each one would tell an archaeologist.'},
+ nrhp:{big:'What makes a place worth protecting?',vocab:[['National Register','the official U.S. list of places worth preserving'],['significance','why something matters'],['landmark','a place that is easy to recognize and important']],act:'Write two reasons this place made it onto the National Register. Then argue for one place in your own town that should be added.'}
+};
+function sentences(t){return (t||'').replace(/\s+/g,' ').match(/[^.!?]+[.!?]+(\s|$)/g)?.map(s=>s.trim())||(t?[t]:[])}
+function years(t){return [...new Set((t||'').match(/\b(1[0-9]{3}|20[0-2][0-9])\b/g)||[])].map(Number).sort((a,b)=>a-b)}
+function lessonData(p){
+ const text=storyText(p),ss=sentences(text),th=THEMES[p.cat],ys=years(text+' '+(p.date||''));
+ const y=ys[0],now=new Date().getFullYear();
+ const summary={'K-2':ss.slice(0,1),'3-5':ss.slice(0,2),'6-8':ss.slice(0,4),'9-12':ss.slice(0,7)}[grade];
+ const Q={
+  'K-2':[`What is the name of this place?`,`Is this place old or new? How can you tell?`,`What would you like to ask a person who was here long ago?`],
+  '3-5':[y?`Something here happened in ${y}. How many years ago was that?`:`About how old do you think this place is? What clues did you use?`,`Who are the people in this story, and what did they do?`,th.big],
+  '6-8':[th.big,`What caused the events described here, and what happened because of them?`,`Whose point of view is shown here? Whose story might be missing?`],
+  '9-12':[th.big,`How does this place connect to bigger events in state or national history${y?` around ${y}`:''}?`,`Markers and memorials reflect when they were made. What does the wording here say about the people who put it up?`,`Find one primary source from the time. Does it agree with this account?`]
+ }[grade];
+ const prim=[
+  ['Newspapers from the time (Chronicling America)',`https://chroniclingamerica.loc.gov/search/pages/results/?andtext=${encodeURIComponent(p.name)}${y?`&date1=${Math.max(1756,y-2)}&date2=${Math.min(1963,y+3)}&dateFilterType=yearRange`:''}`],
+  ['Photos, maps and letters (Library of Congress)',`https://www.loc.gov/search/?q=${encodeURIComponent(p.name)}&fa=original-format:photo,+print,+drawing|original-format:map|original-format:manuscript/mixed+material`],
+  ['Records and photos (National Archives)',`https://catalog.archives.gov/search?q=${encodeURIComponent(p.name)}`]
+ ];
+ if(p.cat==='nrhp'||p.nrhp)prim.push(['National Register nomination file (NPS)',`https://npgallery.nps.gov/NRHP/SearchResults?view=list&searchText=${encodeURIComponent(p.name)}`]);
+ return {summary,Q,th,prim,y,ago:y?now-y:null};
+}
+function renderLesson(p){
+ const d=lessonData(p);
+ $('#lesson').innerHTML=`<h3>Lesson pack</h3>
+ <div class="grades noprint" role="group" aria-label="Grade level">${['K-2','3-5','6-8','9-12'].map(g=>`<button type="button" data-g="${g}" class="${g===grade?'on':''}">Grades ${g}</button>`).join('')}</div>
+ ${d.summary.length?`<h4>In a nutshell</h4><p>${esc(d.summary.join(' '))}</p>`:`<p class="mute">There's no write-up for this place yet, so use the questions and sources below to research it together.</p>`}
+ ${d.y?`<p><b>${d.y}</b> was <b>${d.ago} years</b> ago.</p>`:''}
+ <h4>Words to know</h4><ul class="b">${d.th.vocab.map(([w,m])=>`<li><b>${esc(w)}</b>: ${esc(m)}</li>`).join('')}</ul>
+ <h4>Talk about it</h4><ol>${d.Q.map(q=>`<li>${esc(q)}</li>`).join('')}</ol>
+ <h4>Try this on site</h4><p>${esc(d.th.act)}</p>
+ <h4>Dig into primary sources</h4><ul class="b">${d.prim.map(([t,u])=>`<li><a href="${esc(u)}" target="_blank" rel="noopener">${esc(t)}</a></li>`).join('')}</ul>
+ <div class="row2 noprint"><button type="button" id="lCopy">Copy lesson</button><button type="button" id="lPrint">Print lesson</button></div>`;
+ $('#lesson').querySelectorAll('[data-g]').forEach(b=>b.onclick=()=>{grade=b.dataset.g;renderLesson(p)});
+ $('#lCopy').onclick=async()=>{const txt=`${p.name} (${p.kind}) — Lesson pack, grades ${grade}\n\n${d.summary.join(' ')}\n\nWords to know:\n${d.th.vocab.map(([w,m])=>`- ${w}: ${m}`).join('\n')}\n\nTalk about it:\n${d.Q.map((q,i)=>`${i+1}. ${q}`).join('\n')}\n\nTry this on site: ${d.th.act}\n\nPrimary sources:\n${d.prim.map(([t,u])=>`- ${t}: ${u}`).join('\n')}`;try{await navigator.clipboard.writeText(txt);toast('Lesson copied.',3000)}catch(e){toast('Copying is blocked here. Select the text and copy it instead.',4000)}};
+ $('#lPrint').onclick=()=>{$('#detail').classList.add('printme');window.print();$('#detail').classList.remove('printme')};
+}
+
+/* ---------- passport & badges ---------- */
+const BADGES=[
+ ['1','First stop','Visit your first historic place',v=>v.length>=1],
+ ['5','Explorer','Visit 5 places',v=>v.length>=5],
+ ['10','Trailblazer','Visit 10 places',v=>v.length>=10],
+ ['25','Historian','Visit 25 places',v=>v.length>=25],
+ ['50','Time traveler','Visit 50 places',v=>v.length>=50],
+ ['M','Marker reader','Visit 5 markers or memorials',v=>v.filter(x=>x.cat==='marker').length>=5],
+ ['B','Battlefield scout','Visit 3 battlefields or forts',v=>v.filter(x=>x.cat==='military').length>=3],
+ ['A','Junior archaeologist','Visit 3 ruins or archaeological sites',v=>v.filter(x=>x.cat==='arch').length>=3],
+ ['N','Register ranger','Visit 5 National Register places',v=>v.filter(x=>x.cat==='nrhp').length>=5],
+ ['J','Journal keeper','Write journal notes at 5 places',v=>v.filter(x=>(store.notes[x.id]||'').trim()).length>=5],
+ ['★','All-rounder','Visit one place of every kind',v=>Object.keys(CATS).every(c=>v.some(x=>x.cat===c))]
+];
+const visitedList=()=>Object.entries(store.visited).map(([id,v])=>({id,...v})).sort((a,b)=>b.at.localeCompare(a.at));
+function earned(){const v=visitedList();return BADGES.filter(b=>b[3](v)).map(b=>b[1])}
+let had=earned();
+function newBadges(){const now=earned(),fresh=now.filter(b=>!had.includes(b));had=now;if(fresh.length){toast(`<b>New badge:</b> ${fresh.map(esc).join(', ')}!`,6000);speak(`New badge earned: ${fresh.join(', ')}!`)}}
+function renderPassport(){
+ const v=visitedList(),got=new Set(earned());
+ const counts=Object.keys(CATS).map(k=>[k,v.filter(x=>x.cat===k).length]),max=Math.max(1,...counts.map(c=>c[1]));
+ $('#passport').innerHTML=`<div class="big">${v.length}</div><p class="mute" style="margin-top:2px">historic places visited · ${got.size} of ${BADGES.length} badges</p>
+ ${counts.map(([k,n])=>`<div style="font-size:14px">${CATS[k].label} <b>${n}</b></div><div class="bar"><i style="width:${n/max*100}%;background:${CATS[k].color}"></i></div>`).join('')}
+ <h3>Badges</h3><div class="badges">${BADGES.map(b=>`<div class="badge${got.has(b[1])?' got':''}"><div class="med">${esc(b[0])}</div><b>${esc(b[1])}</b><br><span class="mute">${esc(b[2])}</span></div>`).join('')}</div>
+ <h3>Journal</h3>
+ ${v.length?`<ul class="plist">${v.map(x=>`<li><button type="button" data-id="${esc(x.id)}"><span><b>${esc(x.name)}</b><small>${esc(x.at)} · ${esc(x.kind)}</small>${store.notes[x.id]?`<small style="color:var(--ink)">${esc(store.notes[x.id])}</small>`:''}</span></button></li>`).join('')}</ul>
+ <div class="row2"><button type="button" id="pCopy">Copy journal</button><button type="button" id="pCsv">Download as spreadsheet</button></div>`:'<p class="mute">Mark a place as visited and it shows up here with the date and your notes.</p>'}
+ <details style="margin-top:16px"><summary>Where is this saved?</summary><p class="mute">Your passport, journal and trip stops are saved in this browser on this device. Use "Copy journal" or "Download" to keep a copy elsewhere.</p></details>`;
+ const rows=()=>v.map(x=>[x.at,x.name,x.kind,x.lat.toFixed(5),x.lon.toFixed(5),store.notes[x.id]||'']);
+ $('#pCopy')&&($('#pCopy').onclick=async()=>{const t=rows().map(r=>`${r[0]}  ${r[1]} (${r[2]})${r[5]?'\n   '+r[5]:''}`).join('\n');try{await navigator.clipboard.writeText('Our history journal\n\n'+t);toast('Journal copied.',3000)}catch(e){toast('Copying is blocked here.',3000)}});
+ $('#pCsv')&&($('#pCsv').onclick=()=>{const q=s=>'"'+String(s).replace(/"/g,'""')+'"';const csv=[['Date','Place','Type','Latitude','Longitude','Notes'],...rows()].map(r=>r.map(q).join(',')).join('\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='history-journal.csv';a.click()});
+}
+
+/* ---------- speech, near me, drive mode ---------- */
+function speak(t){try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.rate=1;speechSynthesis.speak(u)}catch(e){}}
+$('#nearBtn').onclick=async()=>{try{status('Finding you…',true);const p=await myLoc();map.setView([p.lat,p.lon],14);status('Showing historic places around you.')}catch(e){status(e.message)}};
+let watch=null,wake=null,me=null;const told=new Set();
+$('#driveBtn').onclick=()=>{
+ const b=$('#driveBtn');
+ if(watch!=null){navigator.geolocation.clearWatch(watch);watch=null;wake?.release?.();wake=null;b.classList.remove('on');b.setAttribute('aria-pressed','false');b.textContent='Drive mode';status('Drive mode off.');return}
+ if(!navigator.geolocation){status('This browser cannot share your location.');return}
+ b.classList.add('on');b.setAttribute('aria-pressed','true');b.textContent='Drive mode on';
+ status('Drive mode on. Keep this page open; it will speak when history is near.');
+ speak('Drive mode on. I will tell you when we are near a historic place.');
+ navigator.wakeLock?.request('screen').then(w=>wake=w).catch(()=>{});
+ watch=navigator.geolocation.watchPosition(async pos=>{
+  const here=[pos.coords.latitude,pos.coords.longitude];
+  if(me)me.setLatLng(here);else me=L.circleMarker(here,{radius:9,color:'#fff',weight:3,fillColor:'#1a73e8',fillOpacity:1}).addTo(map);
+  map.setView(here,Math.max(map.getZoom(),13),{animate:true});
+  const R=+$('#alertR').value;let best=null,bd=1e9;
+  for(const p of places.values()){if(!visible(p)||told.has(p.id))continue;const d=hav(here,[p.lat,p.lon]);if(d<R&&d<bd){bd=d;best=p}}
+  if(best){told.add(best.id);
+   toast(`<b>History nearby:</b> ${esc(best.name)}<br><span style="font-size:14px">${esc(best.kind)} · ${fmtMi(bd)} away</span><br><button type="button" data-open="${esc(best.id)}">Tell me more</button>`,15000);
+   let t=`History nearby. ${best.kind}: ${best.name}, ${fmtMi(bd).replace('mi','miles')} away.`;
+   if($('#speakSyn').checked){await synopsis(best);const ss=sentences(storyText(best)).slice(0,3).join(' ');if(ss)t+=' '+ss}
+   speak(t);
+  }
+ },()=>status('Location is off, so Drive mode cannot follow you.'),{enableHighAccuracy:true,maximumAge:5000});
+};
+
+/* ---------- wiring ---------- */
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>showTab(b.dataset.tab));
+$('#tripForm').onsubmit=planTrip;
+$('#clearTrip').onclick=clearTrip;
+$('#q').oninput=renderList;
+$('#maxMin').onchange=()=>{refreshMarkers();tripInfo()};
+$('#chips').onclick=e=>{const b=e.target.closest('[data-cat]');if(!b)return;on[b.dataset.cat]=!on[b.dataset.cat];chips();refreshMarkers()};
+const openFrom=e=>{const rm=e.target.closest('[data-rm]');if(rm){const p=store.trip.find(t=>t.id===rm.dataset.rm);if(p)toggleStop(p);return}const b=e.target.closest('[data-id]');if(!b)return;const id=b.dataset.id;
+ if(!places.has(id)){const v=store.visited[id]||store.trip.find(t=>t.id===id);if(v){map.setView([v.lat,v.lon],15);status('Loading that place…',true);setTimeout(()=>places.has(id)&&select(id),2500)}return}select(id)};
+$('#list').onclick=openFrom;$('#stops').onclick=openFrom;$('#passport').onclick=openFrom;
+$('#toast').onclick=e=>{const b=e.target.closest('[data-open]');if(b){$('#toast').style.display='none';select(b.dataset.open)}};
+chips();renderStops();hint();
+status('Plan a trip, tap "Near me", or zoom into any town to see its historic places.');
+}
+</script>
+</body>
+</html>
