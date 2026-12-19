@@ -188,7 +188,7 @@ const CATS={
  arch:{label:'Archaeology & ruins',color:'#9a7000'},
  nrhp:{label:'National Register',color:'#6d2b7d'}
 };
-const OVERPASS=['https://overpass-api.de/api/interpreter','https://overpass.private.coffee/api/interpreter'];
+const OVERPASS=['https://overpass-api.de/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter','https://overpass.private.coffee/api/interpreter'];
 
 /* ---------- saved data (this browser only) ---------- */
 const KEY='markertrail.v1';
@@ -237,16 +237,17 @@ function fromOsm(e){
 }
 
 /* ---------- data sources ---------- */
-const osmQ=f=>`[out:json][timeout:90];(nwr["historic"]["historic"!~"^(yes|no|boundary_stone|district|aqueduct|street_lamp)$"]${f};nwr["tourism"="information"]["board_type"~"histor"]${f};nwr["heritage"]["name"][!"historic"]${f};);out center tags 4000;`;
+const osmQ=f=>`[out:json][timeout:25];(nwr["historic"]["historic"!~"^(yes|no|boundary_stone|district|aqueduct|street_lamp)$"]${f};nwr["tourism"="information"]["board_type"~"histor"]${f};nwr["heritage"]["name"][!"historic"]${f};);out center tags 3000;`;
 async function overpass(q,signal){
  let last;
- for(let attempt=0;attempt<4;attempt++){
+ for(let attempt=0;attempt<OVERPASS.length+1;attempt++){
   const url=OVERPASS[attempt%OVERPASS.length];
   try{
    const r=await fetch(url,{method:'POST',body:new URLSearchParams({data:q}),signal});
-   if(r.status===429||r.status===504){last=new Error('busy');await sleep(1500*(attempt+1));continue}
-   if(!r.ok)throw new Error(r.status);
-   const j=await r.json();return j.elements.map(fromOsm).filter(Boolean);
+   if(!r.ok){last=new Error('error '+r.status);if(r.status===429)await sleep(2000);continue}
+   const j=await r.json();
+   if(j.remark&&/runtime error|timed out|out of memory/i.test(j.remark)&&!j.elements?.length){last=new Error('timed out');continue}
+   return j.elements.map(fromOsm).filter(Boolean);
   }catch(e){if(signal?.aborted)throw e;last=e}
  }
  throw last;
@@ -323,26 +324,29 @@ const detourText=p=>p.off<0.05?'right on your route':`${fmtMi(p.off)} off route,
 /* ---------- browse loading ---------- */
 const loadedOsm=[],loadedWd=[];let ctl=null,timer=null;
 map.on('moveend',()=>{clearTimeout(timer);timer=setTimeout(loadView,450);renderList();hint()});
-function hint(){const h=$('#hint');if(!routeIds&&map.getZoom()<10){h.textContent='Zoom in to see historic places';h.style.display='block'}else h.style.display='none'}
+function hint(){const h=$('#hint');if(!routeIds&&map.getZoom()<10){h.textContent='Tap "Near me" or zoom in to a town to see historic places';h.style.display='block'}else h.style.display='none'}
+let busy=false,again=false;
 async function loadView(){
  if(routeIds)return;
- const z=map.getZoom();if(z<10){status('Zoom in to a town or county to load its historic places.');return}
+ const z=map.getZoom();if(z<10){status('Tap "Near me" or zoom in to a town to see its historic places.');return}
+ if(busy){again=true;return}
  const b=map.getBounds().pad(0.2);
  const needOsm=z>=11&&!loadedOsm.some(x=>x.contains(b));
  const needWd=!loadedWd.some(x=>x.contains(b));
  if(!needOsm&&!needWd)return;
- ctl?.abort();ctl=new AbortController();const sig=ctl.signal;
+ busy=true;
  const bb=[b.getSouth(),b.getWest(),b.getNorth(),b.getEast()].map(v=>+v.toFixed(5));
+ const errs=[];
+ const show=busyNow=>{const n=$('#list').children.length;status((busyNow?`Found ${n} so far, still looking…`:`${n} historic places in view.`)+(errs.length?' '+errs.join(' '):'')+(!busyNow&&z<11?' Zoom in one more step to add markers and memorials.':''),busyNow)};
  status('Looking for historic places here…',true);
- const [o,w]=await Promise.allSettled([needOsm?overpass(osmQ(`(${bb.join(',')})`),sig):Promise.resolve(null),needWd?nrhpBox(bb,sig):Promise.resolve(null)]);
- if(sig.aborted)return;
- if(o.status==='fulfilled'&&o.value){addPlaces(o.value);loadedOsm.push(b)}
- if(w.status==='fulfilled'&&w.value){addPlaces(w.value);loadedWd.push(b)}
- refreshMarkers();
- const n=$('#list').children.length;
- status(o.status==='rejected'?'The marker database is busy right now. Move the map a little to try again.':z<11?`${n} National Register places in view. Zoom in one more step to add markers and memorials.`:`${n} historic places in view.`);
+ const jobs=[];
+ if(needWd)jobs.push(nrhpBox(bb).then(v=>{addPlaces(v);loadedWd.push(b);refreshMarkers();show(true)},e=>errs.push(`National Register list didn't load (${e.message}).`)));
+ if(needOsm)jobs.push(overpass(osmQ(`(${bb.join(',')})`)).then(v=>{addPlaces(v);loadedOsm.push(b);refreshMarkers();show(true)},e=>errs.push(`The markers database is overloaded right now (${e.message}). Move the map in a minute to try again.`)));
+ await Promise.all(jobs);
+ busy=false;refreshMarkers();show(false);
+ if(again){again=false;loadView()}
 }
-
+try{navigator.permissions?.query({name:'geolocation'}).then(r=>{if(r.state==='granted'&&map.getZoom()<10)$('#nearBtn').click()}).catch(()=>{})}catch(e){}
 /* ---------- geometry for routes ---------- */
 function xy(p,k){return [p[1]*111.32*k,p[0]*110.574]}
 function simplify(pts,tol){
@@ -406,7 +410,7 @@ async function planTrip(e){
   map.fitBounds(routeLine.getBounds(),{padding:[30,30]});
   refreshMarkers();
   renderStops();
-  const R=+$('#detour').value;
+  const R=+$('#detour').value;let tripErr=false;
   // split into ~120 km chunks
   const chunks=[];let start=0;
   for(let i=1;i<pts.length;i++){if(cum[i]-cum[start]>=120||i===pts.length-1){chunks.push(pts.slice(start,i+1));start=i}}
@@ -418,6 +422,7 @@ async function planTrip(e){
    const lats=ch.map(p=>p[0]),lons=ch.map(p=>p[1]),padLa=R/110,padLo=R/(111*Math.cos(rad(lats[0])));
    const box=[Math.min(...lats)-padLa,Math.min(...lons)-padLo,Math.max(...lats)+padLa,Math.max(...lons)+padLo];
    const [o,w]=await Promise.allSettled([overpass(osmQ(`(around:${Math.round(R*1000)},${line})`)),nrhpBox(box)]);
+   if(o.status==='rejected')tripErr=true;
    if(run!==tripRun)return;
    const found=[...(o.status==='fulfilled'?o.value:[]),...(w.status==='fulfilled'?w.value:[])];
    for(const p of found){const pr=project([p.lat,p.lon],route);p.along=pr.along;p.off=pr.off;p.detourMin=estDetour(pr.off)}
@@ -426,7 +431,7 @@ async function planTrip(e){
    refreshMarkers();
   }
   const n=[...routeIds].filter(id=>visible(places.get(id))).length;
-  status(`${n} historic places along your ${fmtMi(route.km)} drive. Open the Places tab to see them in order.`);
+  status(`${n} historic places along your ${fmtMi(route.km)} drive. Open the Places tab to see them in order.`+(tripErr?' The markers database was overloaded for part of the route, so some markers may be missing. Try again in a few minutes.':''));
   renderStops();
  }catch(err){status(err.message||'Something went wrong planning the trip. Try again in a minute.')}
 }
