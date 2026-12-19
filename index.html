@@ -18,7 +18,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Source Sans 3
 header{background:var(--brand);color:#fff;display:flex;align-items:center;gap:10px;padding:8px 14px;flex-wrap:wrap}
 header h1{font:26px/1.05 "Alfa Slab One",Georgia,serif;margin:0;letter-spacing:.5px}
 header h1 span{color:var(--gold)}
-header .sp{flex:1}
+header .sp{flex:1;min-width:180px}header input{background:#fff;color:#1b1717;border:0;min-height:40px}
 header button{background:rgba(255,255,255,.12);color:#fff;border:1px solid rgba(255,255,255,.35)}
 header button.on{background:var(--gold);color:#2a1010;border-color:var(--gold)}
 button,.btn{font:600 15px/1.2 inherit;font-family:inherit;min-height:40px;padding:8px 14px;border-radius:8px;border:1px solid var(--line);background:var(--soft);color:var(--ink);cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;gap:6px}
@@ -73,7 +73,7 @@ h3{font-size:17px;margin:18px 0 6px}
 .bar i{display:block;height:100%}
 #toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--brand);color:#fff;padding:12px 16px;border-radius:12px;box-shadow:0 6px 24px rgba(0,0,0,.3);z-index:2000;display:none;max-width:min(92vw,480px);border:2px solid var(--gold)}
 #toast button{margin-top:8px;background:var(--gold);color:#2a1010;border:0}
-#hint{position:absolute;z-index:500;top:10px;left:50%;transform:translateX(-50%);background:var(--panel);color:var(--ink);padding:6px 12px;border-radius:20px;font-size:14px;box-shadow:0 2px 10px rgba(0,0,0,.2);display:none}
+#hint{position:absolute;z-index:500;top:10px;left:50%;transform:translateX(-50%);background:var(--brand);color:#fff;padding:10px 16px;border-radius:20px;font-size:15px;font-weight:600;text-align:center;max-width:90%;box-shadow:0 2px 10px rgba(0,0,0,.2);display:none}
 .mapwrap{position:relative;min-height:0}
 .pin span{display:block;width:18px;height:18px;border-radius:50%;border:2.5px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.5)}
 .pin.v span{border-color:var(--gold);border-width:4px}
@@ -94,7 +94,7 @@ details summary{cursor:pointer;font-weight:600;color:var(--mute);font-size:14px}
 <body>
 <header>
  <h1>Marker <span>Trail</span></h1>
- <div class="sp"></div>
+ <form id="goForm" class="sp" role="search"><input id="go" type="search" placeholder="Jump to a town, e.g. Gettysburg PA" aria-label="Jump to a town" enterkeyhint="go"></form>
  <button id="nearBtn" type="button">Near me</button>
  <button id="driveBtn" type="button" aria-pressed="false">Drive mode</button>
 </header>
@@ -333,11 +333,11 @@ const detourText=p=>p.off<0.05?'right on your route':`${fmtMi(p.off)} off route,
 /* ---------- browse loading ---------- */
 const loadedOsm=[],loadedWd=[];let ctl=null,timer=null;
 map.on('moveend',()=>{clearTimeout(timer);timer=setTimeout(loadView,450);renderList();hint()});
-function hint(){const h=$('#hint');if(!routeIds&&map.getZoom()<10){h.textContent='Tap "Near me" or zoom in to a town to see historic places';h.style.display='block'}else h.style.display='none'}
+function hint(){const h=$('#hint');if(!routeIds&&map.getZoom()<10){h.textContent='Search a town above, tap "Near me", or zoom in to see historic places';h.style.display='block'}else h.style.display='none'}
 let busy=false,again=false;const loadedWp=[];
 async function loadView(){
  if(routeIds)return;
- const z=map.getZoom();if(z<10){status('Tap "Near me" or zoom in to a town to see its historic places.');return}
+ const z=map.getZoom();if(z<10){status('Search a town at the top, tap "Near me", or zoom in to see historic places.');return}
  if(busy){again=true;return}
  const b=map.getBounds().pad(0.2),c=map.getCenter();
  const needOsm=z>=11&&!loadedOsm.some(x=>x.contains(b));
@@ -399,7 +399,7 @@ async function geocode(q){
  const f=j.features?.[0];if(!f)throw new Error(`Couldn't find "${q}". Try adding the state.`);
  return {lat:f.geometry.coordinates[1],lon:f.geometry.coordinates[0],name:f.properties.name||q};
 }
-function myLoc(){return new Promise((res,rej)=>{if(!navigator.geolocation)return rej(new Error('This browser cannot share your location. Type a starting place instead.'));navigator.geolocation.getCurrentPosition(p=>res({lat:p.coords.latitude,lon:p.coords.longitude,name:'My location'}),()=>rej(new Error('Location is off. Type a starting place instead.')),{enableHighAccuracy:true,timeout:15000})})}
+function myLoc(){return new Promise((res,rej)=>{if(!navigator.geolocation)return rej(new Error('This browser cannot share your location. Type a starting place instead.'));navigator.geolocation.getCurrentPosition(p=>res({lat:p.coords.latitude,lon:p.coords.longitude,name:'My location'}),()=>rej(new Error('Location is off for this browser. Search a town at the top instead, or allow location in Settings > Privacy > Location Services.')),{enableHighAccuracy:true,timeout:15000})})}
 async function osrm(pts){
  const s=pts.map(p=>`${p.lon.toFixed(6)},${p.lat.toFixed(6)}`).join(';');
  const j=await getJSON(`https://router.project-osrm.org/route/v1/driving/${s}?overview=full&geometries=geojson`);
@@ -681,6 +681,7 @@ $('#driveBtn').onclick=()=>{
 /* ---------- wiring ---------- */
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>showTab(b.dataset.tab));
 $('#tripForm').onsubmit=planTrip;
+$('#goForm').onsubmit=async e=>{e.preventDefault();const q=$('#go').value.trim();if(!q)return;$('#go').blur();try{status('Finding '+q+'…',true);const p=await geocode(q);map.setView([p.lat,p.lon],13);showTab('places')}catch(err){status(err.message||"Couldn't find that place.")}};
 $('#clearTrip').onclick=clearTrip;
 $('#q').oninput=renderList;
 $('#maxMin').onchange=()=>{refreshMarkers();tripInfo()};
